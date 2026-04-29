@@ -1,0 +1,148 @@
+package api
+
+import (
+	"encoding/json"
+	"gokins/models"
+	"gokins/runner"
+	"gokins/scheduler"
+	"gokins/store"
+	"net/http"
+	"strconv"
+)
+
+func RegisterRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("/api/jobs", handleGetJobs)
+	mux.HandleFunc("/api/job/detail", handleGetJobDetail)
+	mux.HandleFunc("/api/run", handleRun)
+	mux.HandleFunc("/api/stop", handleStop)
+	mux.HandleFunc("/api/pause", handlePause)
+	mux.HandleFunc("/api/logs", handleLogs)
+	mux.HandleFunc("/api/import", handleImport)
+	mux.HandleFunc("/api/export", handleExport) // 新增: 导出 JSON API
+	mux.HandleFunc("/api/job/save", handleSaveJob)
+	mux.HandleFunc("/api/job/delete", handleDeleteJob)
+}
+
+// === 新增导出逻辑 ===
+func handleExport(w http.ResponseWriter, r *http.Request) {
+	jobs := store.GetJobs() // 只获取配置，不带运行状态
+	
+	// 设置 Header 触发浏览器下载
+	w.Header().Set("Content-Disposition", "attachment; filename=gokins_jobs.json")
+	w.Header().Set("Content-Type", "application/json")
+	
+	// 格式化输出 (带有缩进，美观)
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	encoder.Encode(jobs)
+}
+
+// ... (以下保留 V3 版本的原有代码完全不变) ...
+type JobListView struct {
+	models.Job
+	IsRunning bool   `json:"is_running"`
+	LastRun   string `json:"last_run"`
+	LastState string `json:"last_state"`
+}
+
+func handleGetJobs(w http.ResponseWriter, r *http.Request) {
+	jobs := store.GetJobs()
+	var view []JobListView
+	for _, j := range jobs {
+		isRunning := runner.IsRunning(j.JobName)
+		history := store.GetHistory(j.JobName)
+		lastRun := "从未运行"
+		lastState := ""
+		if len(history) > 0 {
+			lastRun = history[0].StartTime
+			lastState = history[0].Status
+		}
+		view = append(view, JobListView{Job: j, IsRunning: isRunning, LastRun: lastRun, LastState: lastState})
+	}
+	json.NewEncoder(w).Encode(view)
+}
+
+func handleGetJobDetail(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	job := store.GetJob(name)
+	if job == nil {
+		http.Error(w, "Job not found", 404)
+		return
+	}
+	history := store.GetHistory(name)
+	if history == nil {
+		history = []models.BuildRecord{}
+	}
+	res := map[string]interface{}{
+		"job":        job,
+		"history":    history,
+		"is_running": runner.IsRunning(name),
+	}
+	json.NewEncoder(w).Encode(res)
+}
+
+func handleRun(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		JobName string            `json:"job_name"`
+		Params  map[string]string `json:"params"`
+	}
+	json.NewDecoder(r.Body).Decode(&req)
+	job := store.GetJob(req.JobName)
+	if job != nil {
+		go runner.Execute(*job, req.Params)
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
+func handleStop(w http.ResponseWriter, r *http.Request) {
+	runner.Stop(r.URL.Query().Get("name"))
+	w.WriteHeader(http.StatusOK)
+}
+
+func handlePause(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	store.TogglePause(name)
+	scheduler.Reload()
+	w.WriteHeader(http.StatusOK)
+}
+
+func handleLogs(w http.ResponseWriter, r *http.Request) {
+	name := r.URL.Query().Get("name")
+	buildID, _ := strconv.Atoi(r.URL.Query().Get("build_id"))
+	logStr := runner.ReadLog(name, buildID)
+	w.Write([]byte(logStr))
+}
+
+func handleImport(w http.ResponseWriter, r *http.Request) {
+	var importedJobs []models.Job
+	if err := json.NewDecoder(r.Body).Decode(&importedJobs); err != nil {
+		http.Error(w, "JSON 解析失败: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	for i := range importedJobs {
+		for j, p := range importedJobs[i].Parameters {
+			if p.Type == "hudson.model.StringParameterDefinition" {
+				importedJobs[i].Parameters[j].Type = "String"
+			} else if p.Type == "hudson.model.ChoiceParameterDefinition" {
+				importedJobs[i].Parameters[j].Type = "Choice"
+			}
+		}
+	}
+	store.SetJobs(importedJobs)
+	scheduler.Reload()
+	w.WriteHeader(http.StatusOK)
+}
+
+func handleSaveJob(w http.ResponseWriter, r *http.Request) {
+	var job models.Job
+	json.NewDecoder(r.Body).Decode(&job)
+	store.SaveJob(job)
+	scheduler.Reload()
+	w.WriteHeader(http.StatusOK)
+}
+
+func handleDeleteJob(w http.ResponseWriter, r *http.Request) {
+	store.DeleteJob(r.URL.Query().Get("name"))
+	scheduler.Reload()
+	w.WriteHeader(http.StatusOK)
+}
