@@ -5,15 +5,18 @@ import (
 	"gokins/models"
 	"os"
 	"sync"
+	"time"
 )
 
 const jobsFile = "jobs.json"
 const historyFile = "history.json"
 
 var (
-	jobs    []models.Job
-	history map[string][]models.BuildRecord
-	mutex   sync.RWMutex
+	jobs         []models.Job
+	history      map[string][]models.BuildRecord
+	mutex        sync.RWMutex
+	historyTimer *time.Timer // 用于防抖保存
+	saveMutex    sync.Mutex  // 专门保护 timer
 )
 
 func Init() {
@@ -34,14 +37,26 @@ func LoadAll() {
 	}
 }
 
+// SaveHistory 采用 Debounce (防抖) 异步写入
+// 高频触发时只更新内存，等待 1 秒内无操作后再统一落盘，消除 IO 瓶颈
+func SaveHistory() {
+	saveMutex.Lock()
+	defer saveMutex.Unlock()
+
+	if historyTimer != nil {
+		historyTimer.Stop()
+	}
+	historyTimer = time.AfterFunc(1*time.Second, func() {
+		mutex.RLock()
+		data, _ := json.MarshalIndent(history, "", "  ")
+		mutex.RUnlock()
+		os.WriteFile(historyFile, data, 0644)
+	})
+}
+
 func SaveJobs() {
 	data, _ := json.MarshalIndent(jobs, "", "  ")
 	os.WriteFile(jobsFile, data, 0644)
-}
-
-func SaveHistory() {
-	data, _ := json.MarshalIndent(history, "", "  ")
-	os.WriteFile(historyFile, data, 0644)
 }
 
 func GetJobs() []models.Job {
@@ -113,7 +128,8 @@ func TogglePause(jobName string) {
 	mutex.Unlock()
 }
 
-func GenerateBuildID(jobName string) int {
+// NextBuildID 获取下一个 ID（必须在持有任务锁时调用，保证原子性）
+func NextBuildID(jobName string) int {
 	mutex.RLock()
 	defer mutex.RUnlock()
 	records := history[jobName]
@@ -127,15 +143,12 @@ func AddHistory(record models.BuildRecord) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	history[record.JobName] = append([]models.BuildRecord{record}, history[record.JobName]...)
-	
-	// 放宽限制到 1000 条，支撑前端分页
 	if len(history[record.JobName]) > 1000 {
 		history[record.JobName] = history[record.JobName][:1000]
 	}
 	SaveHistory()
 }
 
-// === 修改：增加 endTime 参数 ===
 func UpdateHistoryStatus(jobName string, buildID int, status string, endTime string) {
 	mutex.Lock()
 	defer mutex.Unlock()

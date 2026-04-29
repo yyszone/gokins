@@ -2,281 +2,596 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gokins - Butterfly</title>
     <link rel="stylesheet" href="/assets/style.css">
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
 </head>
-<body class="h-screen flex flex-col">
-    <div id="app" class="flex flex-col h-full">
-        <!-- 头部导航不变 -->
-        <header class="bf-header p-4 flex justify-between items-center shrink-0 z-20">
+<body class="app-shell">
+    <div id="app" class="app-root">
+        <header class="bf-header">
             <div class="flex items-center gap-4">
-                <div class="text-2xl font-bold text-gray-800 cursor-pointer flex items-center gap-2 drop-shadow-sm" @click="goHome">
-                    🦋 Gokins
+                <div class="brand" @click="goHome">
+                    <span class="brand-emoji">🦋</span>
+                    <span>Gokins</span>
                 </div>
-                <div class="text-gray-600 text-sm mt-1 font-medium" v-if="currentView === 'detail'">
-                    <span class="mx-2">/</span> {{ activeJobName }}
+                <div class="breadcrumb" v-if="currentView === 'detail'">
+                    <span class="mx-2">/</span>
+                    <span>{{ activeJobName }}</span>
                 </div>
             </div>
-            <div class="space-x-3" v-if="currentView === 'list'">
-                <button @click="openEditModal(null)" class="bf-btn bg-blue-500 text-white shadow-md shadow-blue-200 px-4 py-2 text-sm">➕ 新建任务</button>
-                <button @click="showImportModal = true; importJsonStr = ''" class="bf-btn bg-white text-gray-700 border shadow-sm px-4 py-2 text-sm">📥 导入配置</button>
-                <button @click="exportJson" class="bf-btn bg-green-500 text-white shadow-md shadow-green-200 px-4 py-2 text-sm">📤 导出 JSON</button>
+
+            <div class="flex items-center gap-3" v-if="currentView === 'list'">
+                <button @click="openEditModal(null)" class="bf-btn bf-btn-primary">➕ 新建任务</button>
+                <button @click="showImportModal = true; importJsonStr = ''" class="bf-btn bf-btn-ghost">📥 导入配置</button>
+                <button @click="exportJson" class="bf-btn bf-btn-success">📤 导出 JSON</button>
             </div>
         </header>
 
-        <main class="flex-1 overflow-hidden flex z-10">
-            
-            <!-- 视图 1：主页 (任务列表 + 右侧执行节点) -->
-            <div v-if="currentView === 'list'" class="w-full max-w-7xl mx-auto p-4 flex gap-6 h-full overflow-hidden">
-                <!-- 左侧任务列表 -->
-                <div class="flex-1 overflow-y-auto pr-2 pb-10">
-                    <div v-if="jobs.length === 0" class="text-center py-20 text-gray-400 bg-white/50 backdrop-blur rounded-xl border border-white">暂无任务数据，请导入或新建</div>
-                    
+        <main class="app-main">
+            <!-- 列表视图 -->
+            <section v-if="currentView === 'list'" class="page-layout">
+                <div class="page-main">
+                    <div v-if="jobs.length === 0" class="empty-state">
+                        暂无任务数据，请导入或新建
+                    </div>
+
                     <div class="grid gap-4">
-                        <div v-for="job in jobs" :key="job.job_name" class="bf-card p-5 flex justify-between items-center cursor-pointer" @click="goToDetail(job.job_name)">
-                            <div class="flex items-center gap-4">
-                                <div class="w-4 h-4 rounded-full shadow-inner" :class="{'bg-blue-400 animate-pulse': job.is_running, 'bg-green-400': !job.is_running && job.last_state==='SUCCESS', 'bg-red-400': !job.is_running && job.last_state==='FAILED', 'bg-gray-300': !job.is_running && (!job.last_state || job.last_state==='ABORTED')}"></div>
-                                <div>
-                                    <h2 class="text-xl font-bold text-gray-800">{{ job.job_name }} <span v-if="job.paused" class="bg-yellow-100 text-yellow-800 text-xs px-2 py-0.5 ml-2 rounded font-normal">已暂停</span></h2>
-                                    <div class="text-sm text-gray-500 mt-1 flex gap-4">
+                        <article v-for="job in jobs" :key="job.job_name" class="bf-card job-card" @click="goToDetail(job.job_name)">
+                            <div class="flex items-center gap-4 min-w-0">
+                                <div
+                                    class="status-dot"
+                                    :class="{
+                                        'status-running': job.is_running,
+                                        'status-success': !job.is_running && job.last_state === 'SUCCESS',
+                                        'status-failed': !job.is_running && job.last_state === 'FAILED',
+                                        'status-neutral': !job.is_running && (!job.last_state || job.last_state === 'ABORTED')
+                                    }"
+                                ></div>
+
+                                <div class="min-w-0">
+                                    <h2 class="job-title">
+                                        <span class="truncate">{{ job.job_name }}</span>
+                                        <span v-if="job.paused" class="job-badge">已暂停</span>
+                                    </h2>
+                                    <div class="job-meta">
                                         <span>🕒 最近: {{ job.last_run }}</span>
                                         <span>📅 Cron: {{ job.build_periodically.length > 0 ? job.build_periodically[0] : '无' }}</span>
                                     </div>
                                 </div>
                             </div>
-                            <div class="flex gap-2" @click.stop>
-                                <button @click="openRunModalFromList(job)" class="bf-btn bg-blue-50 text-blue-600 px-4 py-2 text-sm">▶ 运行</button>
-                                <button @click="openEditModal(job)" class="bf-btn bg-gray-50 text-gray-600 px-4 py-2 text-sm">⚙ 配置</button>
+
+                            <div class="flex gap-2 shrink-0" @click.stop>
+                                <button @click="openRunModalFromList(job)" class="bf-btn bf-btn-soft">▶ 运行</button>
+                                <button @click="openEditModal(job)" class="bf-btn bf-btn-ghost">⚙ 配置</button>
                             </div>
-                        </div>
+                        </article>
                     </div>
                 </div>
 
-                <!-- 右侧执行节点状态 (Build Executor Status) -->
-                <div class="w-80 shrink-0 flex flex-col h-full">
-                    <div class="bf-card flex flex-col overflow-hidden max-h-full">
-                        <div class="bg-slate-800 text-white p-3 font-bold text-sm flex justify-between items-center">
+                <aside class="side-panel">
+                    <div class="bf-card panel-card">
+                        <div class="panel-head">
                             <span>🚀 运行节点状态</span>
-                            <span class="bg-blue-500 px-2 py-0.5 rounded text-xs">{{ runningJobs.length }} Active</span>
+                            <span class="panel-counter">{{ runningJobs.length }} Active</span>
                         </div>
-                        <div class="flex-1 overflow-y-auto p-3 bg-white/80">
-                            <div v-if="runningJobs.length === 0" class="text-center py-6 text-gray-400 text-sm">
+
+                        <div class="panel-body">
+                            <div v-if="runningJobs.length === 0" class="empty-side">
                                 💤 当前节点空闲 (Idle)
                             </div>
+
                             <div class="space-y-3">
-                                <div v-for="job in runningJobs" :key="job.job_name" @click="goToDetail(job.job_name)" class="flex gap-3 p-3 bg-blue-50/50 hover:bg-blue-50 border border-blue-100 rounded-lg cursor-pointer transition">
-                                    <span class="text-blue-500 animate-spin text-xl leading-none mt-1">↻</span>
+                                <div
+                                    v-for="job in runningJobs"
+                                    :key="job.job_name"
+                                    @click="goToDetail(job.job_name)"
+                                    class="running-item"
+                                >
+                                    <span class="running-icon">↻</span>
                                     <div class="flex-1 overflow-hidden">
-                                        <div class="text-sm font-bold text-blue-800 truncate mb-1">{{ job.job_name }}</div>
-                                        <div class="text-xs text-blue-600 font-mono">
-                                            #{{ job.last_build_id }} · ⏱ {{ formatDuration(job.last_run, '', 'RUNNING') }}
-                                        </div>
+                                        <div class="running-title">{{ job.job_name }}</div>
+                                        <div class="running-meta">#{{ job.last_build_id }} · ⏱ {{ formatDuration(job.last_run, '', 'RUNNING') }}</div>
                                     </div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                </div>
-            </div>
+                </aside>
+            </section>
 
-            <!-- 视图 2：详情与终端页 -->
-            <div v-if="currentView === 'detail' && jobDetail" class="flex w-full h-full p-4 gap-4">
-                
-                <!-- 左侧：构建历史 (带分页) -->
-                <div class="w-72 bf-card flex flex-col shrink-0 overflow-hidden">
-                    <div class="p-4 border-b border-gray-100 font-bold text-gray-800 bg-white/50 flex justify-between items-center">
+            <!-- 详情视图 -->
+            <section v-if="currentView === 'detail' && jobDetail" class="detail-layout" :class="{ 'detail-layout-hidden': isTerminalMaximized }">
+                <aside class="history-panel bf-card">
+                    <div class="panel-head history-head">
                         <span>构建历史</span>
-                        <span class="text-xs font-normal text-gray-500">共 {{ jobDetail.history.length }} 条</span>
+                        <span class="panel-counter">共 {{ jobDetail.history.length }} 条</span>
                     </div>
-                    
-                    <div class="flex-1 overflow-y-auto p-2 space-y-1">
-                        <!-- 使用 paginatedHistory 渲染当前页 -->
-                        <div v-for="run in paginatedHistory" :key="run.build_id" @click="selectLog(run.build_id)" 
-                             class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer transition-colors"
-                             :class="activeLogId === run.build_id ? 'bg-blue-50/80 shadow-sm border border-blue-100' : 'hover:bg-white/60 border border-transparent'">
-                            <span v-if="run.status === 'RUNNING'" class="text-blue-500 animate-spin text-lg">↻</span>
-                            <span v-else-if="run.status === 'SUCCESS'" class="text-green-500 text-lg">✅</span>
-                            <span v-else-if="run.status === 'FAILED'" class="text-red-500 text-lg">❌</span>
-                            <span v-else class="text-gray-400 text-lg">🛑</span>
-                            
+
+                    <div class="history-list">
+                        <div
+                            v-for="run in paginatedHistory"
+                            :key="run.build_id"
+                            @click="selectLog(run.build_id)"
+                            class="history-item"
+                            :class="activeLogId === run.build_id ? 'history-item-active' : ''"
+                        >
+                            <span v-if="run.status === 'RUNNING'" class="history-icon text-blue-500">↻</span>
+                            <span v-else-if="run.status === 'SUCCESS'" class="history-icon text-green-500">✅</span>
+                            <span v-else-if="run.status === 'FAILED'" class="history-icon text-red-500">❌</span>
+                            <span v-else class="history-icon text-gray-400">🛑</span>
+
                             <div class="flex-1 overflow-hidden">
-                                <div class="font-bold text-gray-700">#{{ run.build_id }}</div>
-                                <div class="text-xs text-gray-400 truncate">{{ run.start_time.substring(11) }}</div>
+                                <div class="history-title">#{{ run.build_id }}</div>
+                                <div class="history-subtitle truncate">{{ run.start_time.substring(11) }}</div>
                             </div>
 
-                            <div class="text-xs text-right whitespace-nowrap" :class="run.status === 'RUNNING' ? 'text-blue-500 font-bold' : 'text-gray-400 font-mono'">
+                            <div class="history-duration" :class="run.status === 'RUNNING' ? 'text-blue-500 font-bold' : 'text-gray-400'">
                                 ⏱ {{ formatDuration(run.start_time, run.end_time, run.status) }}
                             </div>
                         </div>
                     </div>
 
-                    <!-- 分页控件 -->
-                    <div class="p-2 border-t border-gray-100 bg-gray-50 flex justify-between items-center text-xs">
-                        <button @click="historyPage--" :disabled="historyPage <= 1" class="px-2 py-1 bg-white border rounded hover:bg-gray-100 disabled:opacity-50 transition">上一页</button>
+                    <div class="history-footer">
+                        <button @click="historyPage--" :disabled="historyPage <= 1" class="page-btn">上一页</button>
                         <span class="text-gray-500">{{ historyPage }} / {{ totalHistoryPages }}</span>
-                        <button @click="historyPage++" :disabled="historyPage >= totalHistoryPages" class="px-2 py-1 bg-white border rounded hover:bg-gray-100 disabled:opacity-50 transition">下一页</button>
+                        <button @click="historyPage++" :disabled="historyPage >= totalHistoryPages" class="page-btn">下一页</button>
                     </div>
-                </div>
+                </aside>
 
-                <!-- 右侧：控制与终端 (复用) -->
-                <div class="flex-1 flex flex-col gap-4 overflow-hidden">
-                    <div class="bf-card p-5 shrink-0">
+                <section class="detail-main">
+                    <div class="bf-card job-detail-card">
                         <h1 class="text-2xl font-bold text-gray-800 mb-1">{{ jobDetail.job.job_name }}</h1>
                         <p class="text-sm text-gray-500 mb-4">{{ jobDetail.job.job_description || '暂无描述' }}</p>
-                        <div class="flex gap-3">
-                            <button v-if="!jobDetail.is_running" @click="showRunPanel = !showRunPanel" class="bf-btn bg-blue-500 text-white px-5 py-2 shadow-md shadow-blue-200">▶ 立即构建</button>
-                            <button v-else @click="stopJob" class="bf-btn bg-red-500 text-white px-5 py-2 shadow-md shadow-red-200">🛑 中断构建</button>
-                            <button @click="openEditModal(jobDetail.job)" class="bf-btn bg-white border px-4 py-2">⚙ 编辑</button>
-                            <button @click="togglePause" class="bf-btn bg-white border px-4 py-2">{{ jobDetail.job.paused ? '▶ 恢复定时' : '⏸ 暂停定时' }}</button>
+
+                        <div class="flex flex-wrap gap-3">
+                            <button v-if="!jobDetail.is_running" @click="showRunPanel = !showRunPanel" class="bf-btn bf-btn-primary">▶ 立即构建</button>
+                            <button v-else @click="stopJob" class="bf-btn bf-btn-danger">🛑 中断构建</button>
+                            <button @click="openEditModal(jobDetail.job)" class="bf-btn bf-btn-ghost">⚙ 编辑</button>
+                            <button @click="togglePause" class="bf-btn bf-btn-ghost">{{ jobDetail.job.paused ? '▶ 恢复定时' : '⏸ 暂停定时' }}</button>
                         </div>
-                        
-                        <div v-if="showRunPanel" class="mt-4 p-4 bg-white rounded-xl border shadow-sm transition-all">
-                            <div v-for="param in jobDetail.job.parameters" class="mb-3 max-w-xl">
+
+                        <div v-if="showRunPanel" class="run-panel">
+                            <div v-for="param in jobDetail.job.parameters" :key="param.name" class="mb-3 max-w-xl">
                                 <div class="text-sm font-bold text-gray-700">{{ param.name }}</div>
                                 <div class="text-xs text-gray-500 mb-1">{{ param.description }}</div>
-                                <select v-if="param.type === 'Choice'" v-model="runParams[param.name]" class="w-full border bg-gray-50 rounded-lg p-2 outline-none">
-                                    <option v-for="opt in param.choices" :value="opt">{{ opt }}</option>
+
+                                <select
+                                    v-if="param.type === 'Choice'"
+                                    v-model="runParams[param.name]"
+                                    class="bf-input"
+                                >
+                                    <option v-for="opt in param.choices" :key="opt" :value="opt">{{ opt }}</option>
                                 </select>
-                                <input v-else type="text" v-model="runParams[param.name]" class="w-full border bg-gray-50 rounded-lg p-2 outline-none">
+
+                                <input
+                                    v-else
+                                    type="text"
+                                    v-model="runParams[param.name]"
+                                    class="bf-input"
+                                >
                             </div>
-                            <button @click="confirmRun" class="bf-btn bg-green-500 text-white px-5 py-2 mt-2">🚀 执行</button>
+
+                            <button @click="confirmRun" class="bf-btn bf-btn-success mt-2">🚀 执行</button>
                         </div>
                     </div>
 
-                    <div class="terminal-window flex-1 flex flex-col">
-                        <div class="terminal-header flex justify-between text-xs text-gray-400 font-bold">
-                            <div class="terminal-dots"><span class="dot-red"></span><span class="dot-yellow"></span><span class="dot-green"></span></div>
-                            <span>{{ activeLogId ? `Console Output - #${activeLogId}` : 'Terminal' }}</span>
-                            <span v-if="activeRun && activeRun.status === 'RUNNING'" class="text-blue-400 font-mono"><span class="animate-pulse text-white">Running...</span> {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}</span>
-                            <span v-else-if="activeRun" class="text-gray-500 font-mono">Finished in {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}</span>
-                            <span v-else></span>
+                    <div class="terminal-window" :class="{ 'terminal-window-max': isTerminalMaximized }">
+                        <div class="terminal-header">
+                            <div class="terminal-dots">
+                                <span class="dot-red"></span>
+                                <span class="dot-yellow"></span>
+                                <span class="dot-green"></span>
+                            </div>
+
+                            <span class="terminal-title">
+                                {{ activeLogId ? `Console Output - #${activeLogId}` : 'Terminal' }}
+                            </span>
+
+                            <div class="terminal-actions">
+                                <span v-if="activeRun && activeRun.status === 'RUNNING'" class="terminal-runtime text-blue-400">
+                                    <span class="animate-pulse text-white">Running...</span>
+                                    {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}
+                                </span>
+                                <span v-else-if="activeRun" class="terminal-runtime text-gray-400">
+                                    Finished in {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}
+                                </span>
+
+                                <button @click="copyLog" class="terminal-btn">{{ copyText }}</button>
+
+                                <button v-if="!isTerminalMaximized" @click="isTerminalMaximized = true" class="terminal-btn terminal-btn-primary">
+                                    全屏
+                                </button>
+                                <button v-else @click="isTerminalMaximized = false" class="terminal-btn terminal-btn-danger">
+                                    还原
+                                </button>
+                            </div>
                         </div>
-                        <div class="terminal-body flex-1 whitespace-pre-wrap" id="terminal-box">{{ logContent || 'waiting for output...' }}</div>
+
+                        <div class="terminal-body" id="terminal-box">
+                            {{ logContent || 'waiting for output...' }}
+                        </div>
+                    </div>
+                </section>
+            </section>
+
+            <!-- 最大化终端 -->
+            <div v-if="isTerminalMaximized" class="terminal-overlay">
+                <div class="terminal-window terminal-window-overlay">
+                    <div class="terminal-header terminal-header-overlay">
+                        <div class="terminal-dots">
+                            <span class="dot-red"></span>
+                            <span class="dot-yellow"></span>
+                            <span class="dot-green"></span>
+                        </div>
+
+                        <span class="terminal-title terminal-title-overlay">
+                            Console Output - {{ jobDetail.job.job_name }} #{{ activeLogId }}
+                        </span>
+
+                        <div class="terminal-actions">
+                            <span v-if="activeRun && activeRun.status === 'RUNNING'" class="terminal-runtime text-blue-400">
+                                <span class="animate-pulse text-white">Running...</span>
+                                {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}
+                            </span>
+
+                            <button @click="copyLog" class="terminal-btn">{{ copyText }}</button>
+                            <button @click="isTerminalMaximized = false" class="terminal-btn terminal-btn-danger">
+                                还原
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="terminal-body terminal-body-overlay" id="terminal-box-max">
+                        {{ logContent || 'waiting for output...' }}
                     </div>
                 </div>
             </div>
         </main>
 
-        <!-- 编辑与导入弹窗 -->
-        <div v-if="showEditModal" class="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-            <div class="bf-card w-full max-w-3xl max-h-[90vh] flex flex-col">
-                <div class="p-4 border-b flex justify-between items-center"><h3 class="text-xl font-bold">{{ isEditing ? '编辑配置' : '新建任务' }}</h3><button @click="showEditModal = false" class="text-2xl">&times;</button></div>
-                <div class="p-6 overflow-y-auto flex-1 space-y-4">
-                    <input v-model="editForm.job_name" :disabled="isEditing" placeholder="任务名称 *" class="w-full border bg-gray-50 p-3 rounded-lg font-bold">
-                    <input v-model="editForm.job_description" placeholder="任务描述" class="w-full border bg-gray-50 p-3 rounded-lg">
-                    <div class="p-4 border rounded-lg bg-gray-50">
-                        <div class="flex justify-between mb-2"><span class="font-bold">参数配置</span><button @click="editForm.parameters.push({type:'String'})" class="text-blue-500 text-sm">+ 添加</button></div>
-                        <div v-for="(p, idx) in editForm.parameters" class="bg-white p-3 rounded border mb-2 relative">
-                            <button @click="editForm.parameters.splice(idx,1)" class="absolute top-2 right-2 text-red-400 text-xs">删除</button>
-                            <div class="flex gap-2 mb-2"><select v-model="p.type" class="border p-1 rounded"><option value="String">String</option><option value="Choice">Choice</option></select><input v-model="p.name" placeholder="参数名" class="border p-1 rounded flex-1"></div>
-                            <input v-model="p.description" placeholder="描述" class="w-full border p-1 rounded mb-2">
-                            <input v-if="p.type==='String'" v-model="p.default_value" placeholder="默认值" class="w-full border p-1 rounded">
-                            <input v-if="p.type==='Choice'" v-model="p._choiceStr" placeholder="选项(逗号分隔)" class="w-full border p-1 rounded">
+        <!-- 新建/编辑 -->
+        <div v-if="showEditModal" class="modal-mask">
+            <div class="bf-card modal-card">
+                <div class="modal-head">
+                    <h3 class="text-xl font-bold">{{ isEditing ? '编辑配置' : '新建任务' }}</h3>
+                    <button @click="showEditModal = false" class="modal-close">&times;</button>
+                </div>
+
+                <div class="modal-body">
+                    <input v-model="editForm.job_name" :disabled="isEditing" placeholder="任务名称 *" class="bf-input">
+                    <input v-model="editForm.job_description" placeholder="任务描述" class="bf-input">
+
+                    <div class="editor-block">
+                        <div class="editor-block-head">
+                            <span class="font-bold">参数配置</span>
+                            <button @click="editForm.parameters.push({type:'String'})" class="text-blue-500 text-sm">+ 添加</button>
+                        </div>
+
+                        <div v-for="(p, idx) in editForm.parameters" :key="idx" class="param-card">
+                            <button @click="editForm.parameters.splice(idx,1)" class="param-delete">删除</button>
+
+                            <div class="flex gap-2 mb-2">
+                                <select v-model="p.type" class="bf-input bf-input-small">
+                                    <option value="String">String</option>
+                                    <option value="Choice">Choice</option>
+                                </select>
+                                <input v-model="p.name" placeholder="参数名" class="bf-input flex-1">
+                            </div>
+
+                            <input v-model="p.description" placeholder="描述" class="bf-input mb-2">
+                            <input v-if="p.type==='String'" v-model="p.default_value" placeholder="默认值" class="bf-input">
+                            <input v-if="p.type==='Choice'" v-model="p._choiceStr" placeholder="选项(逗号分隔)" class="bf-input">
                         </div>
                     </div>
-                    <textarea v-model="editForm.build_periodically" rows="2" placeholder="Cron定时 (例: 30 07 * * *)" class="w-full border bg-gray-50 p-3 rounded-lg font-mono"></textarea>
-                    <textarea v-model="editForm.execute_shell" rows="6" placeholder="Execute Shell" class="w-full border p-3 rounded-lg font-mono bg-slate-800 text-green-400"></textarea>
+
+                    <textarea v-model="editForm.build_periodically" rows="2" placeholder="Cron定时 (例: 30 07 * * *)" class="bf-input bf-textarea font-mono"></textarea>
+                    <textarea v-model="editForm.execute_shell" rows="6" placeholder="Execute Shell" class="bf-input bf-textarea bf-shell"></textarea>
                 </div>
-                <div class="p-4 border-t flex justify-end gap-3"><button @click="showEditModal = false" class="bf-btn px-5 py-2 bg-gray-100">取消</button><button @click="saveJob" class="bf-btn px-5 py-2 bg-blue-500 text-white">保存</button></div>
+
+                <div class="modal-footer">
+                    <button @click="showEditModal = false" class="bf-btn bf-btn-ghost">取消</button>
+                    <button @click="saveJob" class="bf-btn bf-btn-primary">保存</button>
+                </div>
             </div>
         </div>
 
-        <div v-if="showImportModal" class="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
-            <div class="bf-card p-6 w-full max-w-2xl">
+        <!-- 导入 -->
+        <div v-if="showImportModal" class="modal-mask">
+            <div class="bf-card modal-card modal-card-narrow">
                 <h3 class="text-lg font-bold mb-3">📥 导入旧版数据</h3>
-                <textarea v-model="importJsonStr" rows="10" class="w-full border p-3 rounded-lg font-mono bg-gray-50" placeholder="粘贴 JSON/Python 字典数据..."></textarea>
-                <div class="flex justify-end mt-4 gap-3"><button @click="showImportModal = false" class="bf-btn px-4 py-2 bg-gray-100">取消</button><button @click="confirmImport" class="bf-btn bg-gray-800 text-white px-4 py-2">解析并导入</button></div>
+                <textarea v-model="importJsonStr" rows="10" class="bf-input bf-textarea font-mono" placeholder="粘贴 JSON/Python 字典数据..."></textarea>
+                <div class="modal-footer">
+                    <button @click="showImportModal = false" class="bf-btn bf-btn-ghost">取消</button>
+                    <button @click="confirmImport" class="bf-btn bf-btn-dark">解析并导入</button>
+                </div>
             </div>
         </div>
     </div>
 
     <script>
         const { createApp } = Vue;
+
         createApp({
-            data() { 
-                return { 
-                    currentView: 'list', jobs: [], jobDetail: null, activeJobName: '', activeLogId: null, 
-                    logContent: '', showRunPanel: false, runParams: {}, pollTimer: null, logPollTimer: null, 
-                    showImportModal: false, importJsonStr: '', showEditModal: false, isEditing: false, 
-                    now: new Date(), nowTimer: null, 
-                    historyPage: 1, // 新增：构建历史当前页码
-                    editForm: { job_name: '', job_description: '', build_periodically: '', execute_shell: '', parameters: [] } 
-                } 
+            data() {
+                return {
+                    currentView: 'list',
+                    jobs: [],
+                    jobDetail: null,
+                    activeJobName: '',
+                    activeLogId: null,
+                    logContent: '',
+                    showRunPanel: false,
+                    runParams: {},
+                    pollTimer: null,
+                    logPollTimer: null,
+                    showImportModal: false,
+                    importJsonStr: '',
+                    showEditModal: false,
+                    isEditing: false,
+                    now: new Date(),
+                    nowTimer: null,
+                    historyPage: 1,
+                    isTerminalMaximized: false,
+                    copyText: '📋 复制',
+                    editForm: {
+                        job_name: '',
+                        job_description: '',
+                        build_periodically: '',
+                        execute_shell: '',
+                        parameters: []
+                    }
+                };
             },
             computed: {
                 activeRun() {
-                    if (!this.jobDetail || !this.activeLogId) return null;
-                    return this.jobDetail.history.find(r => r.build_id === this.activeLogId);
+                    return this.jobDetail?.history.find(r => r.build_id === this.activeLogId) || null;
                 },
-                // 新增：提取正在运行的任务供主页右侧面板展示
                 runningJobs() {
                     return this.jobs.filter(j => j.is_running);
                 },
-                // 新增：分页计算
                 paginatedHistory() {
                     if (!this.jobDetail || !this.jobDetail.history) return [];
                     const start = (this.historyPage - 1) * 20;
                     return this.jobDetail.history.slice(start, start + 20);
                 },
                 totalHistoryPages() {
-                    if (!this.jobDetail || !this.jobDetail.history) return 1;
-                    return Math.max(1, Math.ceil(this.jobDetail.history.length / 20));
+                    return Math.max(1, Math.ceil((this.jobDetail?.history.length || 0) / 20));
                 }
             },
-            mounted() { 
-                this.loadData(); 
+            mounted() {
+                this.loadData();
                 this.pollTimer = setInterval(this.loadData, 2000);
-                this.nowTimer = setInterval(() => { this.now = new Date(); }, 1000);
+                this.nowTimer = setInterval(() => {
+                    this.now = new Date();
+                }, 1000);
+                window.addEventListener('keydown', this.handleKeydown);
             },
-            unmounted() { clearInterval(this.nowTimer); },
+            unmounted() {
+                clearInterval(this.pollTimer);
+                clearInterval(this.nowTimer);
+                this.clearLogPoll();
+                window.removeEventListener('keydown', this.handleKeydown);
+            },
             methods: {
+                handleKeydown(e) {
+                    if (e.key === 'Escape' && this.isTerminalMaximized) {
+                        this.isTerminalMaximized = false;
+                    }
+                },
                 formatDuration(startStr, endStr, status) {
                     if (!startStr) return '';
                     const start = new Date(startStr.replace(/-/g, '/'));
-                    let end = status === 'RUNNING' ? this.now : (endStr ? new Date(endStr.replace(/-/g, '/')) : null);
+                    const end = status === 'RUNNING'
+                        ? this.now
+                        : (endStr ? new Date(endStr.replace(/-/g, '/')) : null);
+
                     if (!end) return '-';
+
                     let diff = Math.floor((end - start) / 1000);
                     if (diff < 0) diff = 0;
-                    const h = Math.floor(diff / 3600), m = Math.floor((diff % 3600) / 60), s = diff % 60;
+
+                    const h = Math.floor(diff / 3600);
+                    const m = Math.floor((diff % 3600) / 60);
+                    const s = diff % 60;
+
                     if (h > 0) return `${h}h ${m}m ${s}s`;
                     if (m > 0) return `${m}m ${s}s`;
                     return `${s}s`;
                 },
-                goHome() { 
-                    this.currentView = 'list'; this.activeJobName = ''; this.jobDetail = null; 
-                    this.clearLogPoll(); this.loadData(); 
+                goHome() {
+                    this.currentView = 'list';
+                    this.activeJobName = '';
+                    this.jobDetail = null;
+                    this.activeLogId = null;
+                    this.logContent = '';
+                    this.isTerminalMaximized = false;
+                    this.clearLogPoll();
+                    this.loadData();
                 },
-                async goToDetail(name) { 
-                    this.activeJobName = name; this.currentView = 'detail'; this.showRunPanel = false; 
-                    this.historyPage = 1; // 切换任务时重置页码
-                    await this.loadData(); 
-                    if (this.jobDetail && this.jobDetail.history.length > 0) { this.selectLog(this.jobDetail.history[0].build_id); } 
+                async goToDetail(name) {
+                    this.activeJobName = name;
+                    this.currentView = 'detail';
+                    this.showRunPanel = false;
+                    this.historyPage = 1;
+                    this.isTerminalMaximized = false;
+                    this.clearLogPoll();
+                    await this.loadData();
+
+                    if (this.jobDetail?.history.length > 0) {
+                        this.selectLog(this.jobDetail.history[0].build_id);
+                    }
                 },
-                async loadData() { 
-                    if (this.currentView === 'list') { 
-                        const res = await fetch('/api/jobs'); this.jobs = await res.json() || []; 
-                    } else if (this.currentView === 'detail' && this.activeJobName) { 
-                        const res = await fetch(`/api/job/detail?name=${encodeURIComponent(this.activeJobName)}`); 
-                        if(res.ok) { this.jobDetail = await res.json(); } else { this.goHome(); } 
-                    } 
+                async loadData() {
+                    if (this.currentView === 'list') {
+                        const res = await fetch('/api/jobs');
+                        this.jobs = await res.json() || [];
+                    } else if (this.currentView === 'detail' && this.activeJobName) {
+                        const res = await fetch(`/api/job/detail?name=${encodeURIComponent(this.activeJobName)}`);
+                        if (res.ok) {
+                            this.jobDetail = await res.json();
+                        } else {
+                            this.goHome();
+                        }
+                    }
                 },
-                openRunModalFromList(job) { this.goToDetail(job.job_name).then(() => { this.showRunPanel = true; this.runParams = {}; job.parameters.forEach(p => this.runParams[p.name] = p.default_value || (p.choices ? p.choices[0] : '')); }); },
-                async confirmRun() { 
-                    await fetch('/api/run', { method: 'POST', body: JSON.stringify({ job_name: this.activeJobName, params: this.runParams }) }); 
-                    this.showRunPanel = false; this.historyPage = 1; // 触发后自动跳回第一页
-                    this.loadData().then(() => { if(this.jobDetail.history.length > 0) { this.selectLog(this.jobDetail.history[0].build_id); }}); 
+                openRunModalFromList(job) {
+                    this.goToDetail(job.job_name).then(() => {
+                        this.showRunPanel = true;
+                        this.runParams = {};
+                        job.parameters.forEach(p => {
+                            this.runParams[p.name] = p.default_value || (p.choices ? p.choices[0] : '');
+                        });
+                    });
                 },
-                async stopJob() { await fetch(`/api/stop?name=${encodeURIComponent(this.activeJobName)}`); this.loadData(); },
-                async togglePause() { await fetch(`/api/pause?name=${encodeURIComponent(this.activeJobName)}`); this.loadData(); },
-                selectLog(buildId) { this.activeLogId = buildId; this.refreshLog(); this.clearLogPoll(); this.logPollTimer = setInterval(this.refreshLog, 1000); },
-                async refreshLog() { if (!this.activeLogId) return; const res = await fetch(`/api/logs?name=${encodeURIComponent(this.activeJobName)}&build_id=${this.activeLogId}`); this.logContent = await res.text(); this.$nextTick(() => { const box = document.getElementById('terminal-box'); if(box) box.scrollTop = box.scrollHeight; }); },
-                clearLogPoll() { if (this.logPollTimer) clearInterval(this.logPollTimer); },
-                openEditModal(job) { if (job) { this.isEditing = true; this.editForm = { job_name: job.job_name, job_description: job.job_description, build_periodically: (job.build_periodically || []).join('\n'), execute_shell: (job.execute_shell || []).join('\n'), parameters: (job.parameters||[]).map(p=>({...p, _choiceStr: (p.choices||[]).join(',')})) }; } else { this.isEditing = false; this.editForm = { job_name: '', job_description: '', build_periodically: '', execute_shell: '', parameters: [] }; } this.showEditModal = true; },
-                async saveJob() { if (!this.editForm.job_name) return alert('任务名称不能为空！'); let params = this.editForm.parameters.map(p => { let obj = { type: p.type, name: p.name, description: p.description, default_value: p.default_value, choices: [] }; if (p.type === 'Choice' && p._choiceStr) { obj.choices = p._choiceStr.split(',').map(s=>s.trim()).filter(s=>s!==''); obj.default_value = obj.choices[0]; } return obj; }); const payload = { job_name: this.editForm.job_name, job_description: this.editForm.job_description, build_periodically: this.editForm.build_periodically.split('\n').filter(s=>s.trim()), execute_shell: [this.editForm.execute_shell], parameters: params }; await fetch('/api/job/save', { method: 'POST', body: JSON.stringify(payload) }); this.showEditModal = false; this.loadData(); },
-                async confirmImport() { if (!this.importJsonStr.trim()) return; try { let cleanStr = this.importJsonStr.replace(/\bNone\b/g, 'null').replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false'); let parsedData = (new Function("return " + cleanStr))(); await fetch('/api/import', { method: 'POST', body: JSON.stringify(parsedData) }); alert('✅ 导入成功!'); this.showImportModal = false; this.goHome(); } catch (e) { alert("❌ 格式错误"); } },
-                exportJson() { window.open('/api/export', '_blank'); }
+                async confirmRun() {
+                    await fetch('/api/run', {
+                        method: 'POST',
+                        body: JSON.stringify({
+                            job_name: this.activeJobName,
+                            params: this.runParams
+                        })
+                    });
+
+                    this.showRunPanel = false;
+                    this.historyPage = 1;
+
+                    this.loadData().then(() => {
+                        if (this.jobDetail?.history.length > 0) {
+                            this.selectLog(this.jobDetail.history[0].build_id);
+                        }
+                    });
+                },
+                async stopJob() {
+                    await fetch(`/api/stop?name=${encodeURIComponent(this.activeJobName)}`);
+                    this.loadData();
+                },
+                async togglePause() {
+                    await fetch(`/api/pause?name=${encodeURIComponent(this.activeJobName)}`);
+                    this.loadData();
+                },
+                selectLog(buildId) {
+                    this.activeLogId = buildId;
+                    this.refreshLog();
+                    this.clearLogPoll();
+                    this.logPollTimer = setInterval(this.refreshLog, 1000);
+                },
+                async refreshLog() {
+                    if (!this.activeLogId) return;
+
+                    const res = await fetch(`/api/logs?name=${encodeURIComponent(this.activeJobName)}&build_id=${this.activeLogId}`);
+                    this.logContent = await res.text();
+
+                    this.$nextTick(() => {
+                        const box = document.getElementById(this.isTerminalMaximized ? 'terminal-box-max' : 'terminal-box');
+                        if (!box) return;
+
+                        const isAtBottom = Math.abs((box.scrollHeight - box.scrollTop) - box.clientHeight) < 20;
+                        if (isAtBottom) {
+                            box.scrollTop = box.scrollHeight;
+                        }
+                    });
+                },
+                clearLogPoll() {
+                    if (this.logPollTimer) {
+                        clearInterval(this.logPollTimer);
+                        this.logPollTimer = null;
+                    }
+                },
+                copyLog() {
+                    navigator.clipboard.writeText(this.logContent).then(() => {
+                        this.copyText = '✅ 已复制!';
+                        setTimeout(() => {
+                            this.copyText = '📋 复制';
+                        }, 2000);
+                    });
+                },
+                openEditModal(job) {
+                    if (job) {
+                        this.isEditing = true;
+                        this.editForm = {
+                            job_name: job.job_name,
+                            job_description: job.job_description,
+                            build_periodically: (job.build_periodically || []).join('\n'),
+                            execute_shell: (job.execute_shell || []).join('\n'),
+                            parameters: (job.parameters || []).map(p => ({
+                                ...p,
+                                _choiceStr: (p.choices || []).join(',')
+                            }))
+                        };
+                    } else {
+                        this.isEditing = false;
+                        this.editForm = {
+                            job_name: '',
+                            job_description: '',
+                            build_periodically: '',
+                            execute_shell: '',
+                            parameters: []
+                        };
+                    }
+                    this.showEditModal = true;
+                },
+                async saveJob() {
+                    if (!this.editForm.job_name) return alert('任务不能为空！');
+
+                    const params = this.editForm.parameters.map(p => {
+                        const obj = {
+                            type: p.type,
+                            name: p.name,
+                            description: p.description,
+                            default_value: p.default_value,
+                            choices: []
+                        };
+
+                        if (p.type === 'Choice' && p._choiceStr) {
+                            obj.choices = p._choiceStr.split(',').map(s => s.trim()).filter(Boolean);
+                            obj.default_value = obj.choices[0] || '';
+                        }
+
+                        return obj;
+                    });
+
+                    const payload = {
+                        job_name: this.editForm.job_name,
+                        job_description: this.editForm.job_description,
+                        build_periodically: this.editForm.build_periodically.split('\n').filter(s => s.trim()),
+                        execute_shell: [this.editForm.execute_shell],
+                        parameters: params
+                    };
+
+                    await fetch('/api/job/save', {
+                        method: 'POST',
+                        body: JSON.stringify(payload)
+                    });
+
+                    this.showEditModal = false;
+                    this.loadData();
+                },
+                async confirmImport() {
+                    if (!this.importJsonStr.trim()) return;
+
+                    try {
+                        const cleanStr = this.importJsonStr
+                            .replace(/\bNone\b/g, 'null')
+                            .replace(/\bTrue\b/g, 'true')
+                            .replace(/\bFalse\b/g, 'false');
+
+                        const parsedData = (new Function("return " + cleanStr))();
+                        await fetch('/api/import', {
+                            method: 'POST',
+                            body: JSON.stringify(parsedData)
+                        });
+
+                        alert('✅ 导入成功!');
+                        this.showImportModal = false;
+                        this.goHome();
+                    } catch (e) {
+                        alert('❌ 格式错误');
+                    }
+                },
+                exportJson() {
+                    window.open('/api/export', '_blank');
+                }
             }
         }).mount('#app');
     </script>
