@@ -50,7 +50,15 @@ func Execute(job models.Job, params map[string]string) {
 
 		// 2. 加锁后获取唯一 BuildID (保证绝对原子性)
 		buildID := store.NextBuildID(job.JobName)
-		logFileName := filepath.Join(logsDir, fmt.Sprintf("%s_%d.log", job.JobName, buildID))
+		jobLogDir := filepath.Join(logsDir, job.JobName) // 例如 logs/test-job
+				err := os.MkdirAll(jobLogDir, 0755)             // 递归创建文件夹
+				if err != nil {
+					fmt.Printf("无法创建日志目录: %v\n", err)
+					return
+				}
+				
+		// 修改日志文件路径：logs/任务名/序号.log
+		logFileName := filepath.Join(jobLogDir, fmt.Sprintf("%d.log", buildID))
 
 		record := models.BuildRecord{
 			BuildID:   buildID,
