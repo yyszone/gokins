@@ -127,8 +127,10 @@ func AddHistory(record models.BuildRecord) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	history[record.JobName] = append([]models.BuildRecord{record}, history[record.JobName]...)
-	if len(history[record.JobName]) > 50 {
-		history[record.JobName] = history[record.JobName][:50]
+	
+	// 放宽限制到 1000 条，支撑前端分页
+	if len(history[record.JobName]) > 1000 {
+		history[record.JobName] = history[record.JobName][:1000]
 	}
 	SaveHistory()
 }

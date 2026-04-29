@@ -37,12 +37,12 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 	encoder.Encode(jobs)
 }
 
-// ... (以下保留 V3 版本的原有代码完全不变) ...
 type JobListView struct {
 	models.Job
-	IsRunning bool   `json:"is_running"`
-	LastRun   string `json:"last_run"`
-	LastState string `json:"last_state"`
+	IsRunning   bool   `json:"is_running"`
+	LastRun     string `json:"last_run"`
+	LastState   string `json:"last_state"`
+	LastBuildID int    `json:"last_build_id"` // 新增：返回最新的 Build ID
 }
 
 func handleGetJobs(w http.ResponseWriter, r *http.Request) {
@@ -53,11 +53,21 @@ func handleGetJobs(w http.ResponseWriter, r *http.Request) {
 		history := store.GetHistory(j.JobName)
 		lastRun := "从未运行"
 		lastState := ""
+		lastBuildID := 0
+		
 		if len(history) > 0 {
 			lastRun = history[0].StartTime
 			lastState = history[0].Status
+			lastBuildID = history[0].BuildID
 		}
-		view = append(view, JobListView{Job: j, IsRunning: isRunning, LastRun: lastRun, LastState: lastState})
+		
+		view = append(view, JobListView{
+			Job:         j,
+			IsRunning:   isRunning,
+			LastRun:     lastRun,
+			LastState:   lastState,
+			LastBuildID: lastBuildID,
+		})
 	}
 	json.NewEncoder(w).Encode(view)
 }
