@@ -3,14 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <title>Gokins - Butterfly</title>
-    <!-- 引入外部 CSS -->
     <link rel="stylesheet" href="/assets/style.css">
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="h-screen flex flex-col">
     <div id="app" class="flex flex-col h-full">
-        <!-- Butterfly 毛玻璃头部 -->
         <header class="bf-header p-4 flex justify-between items-center shrink-0 z-20">
             <div class="flex items-center gap-4">
                 <div class="text-2xl font-bold text-gray-800 cursor-pointer flex items-center gap-2 drop-shadow-sm" @click="goHome">
@@ -23,23 +21,17 @@
             <div class="space-x-3" v-if="currentView === 'list'">
                 <button @click="openEditModal(null)" class="bf-btn bg-blue-500 text-white shadow-md shadow-blue-200 px-4 py-2 text-sm">➕ 新建任务</button>
                 <button @click="showImportModal = true; importJsonStr = ''" class="bf-btn bg-white text-gray-700 border shadow-sm px-4 py-2 text-sm">📥 导入配置</button>
-                <!-- 直接调用 API 导出文件 -->
                 <button @click="exportJson" class="bf-btn bg-green-500 text-white shadow-md shadow-green-200 px-4 py-2 text-sm">📤 导出 JSON</button>
             </div>
         </header>
 
         <main class="flex-1 overflow-hidden flex z-10">
-            
-            <!-- 视图 1：任务列表 -->
             <div v-if="currentView === 'list'" class="w-full max-w-6xl mx-auto p-6 overflow-y-auto">
                 <div v-if="jobs.length === 0" class="text-center py-20 text-gray-400 bg-white/50 backdrop-blur rounded-xl border border-white">暂无任务数据，请导入或新建</div>
-                
                 <div class="grid gap-5">
                     <div v-for="job in jobs" :key="job.job_name" class="bf-card p-5 flex justify-between items-center cursor-pointer" @click="goToDetail(job.job_name)">
                         <div class="flex items-center gap-4">
-                            <!-- 状态指示灯 -->
                             <div class="w-4 h-4 rounded-full shadow-inner" :class="{'bg-blue-400 animate-pulse': job.is_running, 'bg-green-400': !job.is_running && job.last_state==='SUCCESS', 'bg-red-400': !job.is_running && job.last_state==='FAILED', 'bg-gray-300': !job.is_running && (!job.last_state || job.last_state==='ABORTED')}"></div>
-                            
                             <div>
                                 <h2 class="text-xl font-bold text-gray-800">{{ job.job_name }} <span v-if="job.paused" class="bg-yellow-100 text-yellow-800 text-xs px-2 py-0.5 ml-2 rounded font-normal">已暂停</span></h2>
                                 <div class="text-sm text-gray-500 mt-1 flex gap-4">
@@ -56,15 +48,14 @@
                 </div>
             </div>
 
-            <!-- 视图 2：详情与终端页 -->
             <div v-if="currentView === 'detail' && jobDetail" class="flex w-full h-full p-4 gap-4">
                 
-                <!-- 左侧：建构历史 (卡片风) -->
                 <div class="w-72 bf-card flex flex-col shrink-0 overflow-hidden">
                     <div class="p-4 border-b border-gray-100 font-bold text-gray-800 bg-white/50">
                         构建历史
                     </div>
                     <div class="flex-1 overflow-y-auto p-2 space-y-1">
+                        <!-- 修改：在列表中加入耗时展示 -->
                         <div v-for="run in jobDetail.history" :key="run.build_id" @click="selectLog(run.build_id)" 
                              class="flex items-center gap-3 p-2.5 rounded-lg cursor-pointer transition-colors"
                              :class="activeLogId === run.build_id ? 'bg-blue-50/80 shadow-sm' : 'hover:bg-white/60'">
@@ -72,15 +63,21 @@
                             <span v-else-if="run.status === 'SUCCESS'" class="text-green-500 text-lg">✅</span>
                             <span v-else-if="run.status === 'FAILED'" class="text-red-500 text-lg">❌</span>
                             <span v-else class="text-gray-400 text-lg">🛑</span>
-                            <div class="flex-1 font-bold text-gray-700">#{{ run.build_id }}</div>
-                            <div class="text-xs text-gray-500">{{ run.start_time.substring(11) }}</div>
+                            
+                            <div class="flex-1">
+                                <div class="font-bold text-gray-700">#{{ run.build_id }}</div>
+                                <div class="text-xs text-gray-400">{{ run.start_time.substring(11) }}</div>
+                            </div>
+
+                            <!-- 动态耗时显示 -->
+                            <div class="text-xs text-right whitespace-nowrap" :class="run.status === 'RUNNING' ? 'text-blue-500 font-bold' : 'text-gray-400 font-mono'">
+                                ⏱ {{ formatDuration(run.start_time, run.end_time, run.status) }}
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- 右侧：控制与终端 -->
                 <div class="flex-1 flex flex-col gap-4 overflow-hidden">
-                    <!-- 控制卡片 -->
                     <div class="bf-card p-5 shrink-0">
                         <h1 class="text-2xl font-bold text-gray-800 mb-1">{{ jobDetail.job.job_name }}</h1>
                         <p class="text-sm text-gray-500 mb-4">{{ jobDetail.job.job_description || '暂无描述' }}</p>
@@ -91,7 +88,6 @@
                             <button @click="togglePause" class="bf-btn bg-white border px-4 py-2">{{ jobDetail.job.paused ? '▶ 恢复定时' : '⏸ 暂停定时' }}</button>
                         </div>
                         
-                        <!-- 参数面板 -->
                         <div v-if="showRunPanel" class="mt-4 p-4 bg-white rounded-xl border shadow-sm transition-all">
                             <div v-for="param in jobDetail.job.parameters" class="mb-3 max-w-xl">
                                 <div class="text-sm font-bold text-gray-700">{{ param.name }}</div>
@@ -105,14 +101,19 @@
                         </div>
                     </div>
 
-                    <!-- Mac 终端美化 -->
+                    <!-- 终端标题也显示耗时 -->
                     <div class="terminal-window flex-1 flex flex-col">
                         <div class="terminal-header flex justify-between text-xs text-gray-400 font-bold">
-                            <div class="terminal-dots">
-                                <span class="dot-red"></span><span class="dot-yellow"></span><span class="dot-green"></span>
-                            </div>
+                            <div class="terminal-dots"><span class="dot-red"></span><span class="dot-yellow"></span><span class="dot-green"></span></div>
                             <span>{{ activeLogId ? `Console Output - #${activeLogId}` : 'Terminal' }}</span>
-                            <span v-if="jobDetail.is_running && activeLogId === (jobDetail.history.length > 0 ? jobDetail.history[0].build_id : 0)" class="animate-pulse text-green-400">Running...</span>
+                            
+                            <!-- 终端顶部动态状态 -->
+                            <span v-if="activeRun && activeRun.status === 'RUNNING'" class="text-blue-400 font-mono">
+                                <span class="animate-pulse text-white">Running...</span> {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}
+                            </span>
+                            <span v-else-if="activeRun" class="text-gray-500 font-mono">
+                                Finished in {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}
+                            </span>
                             <span v-else></span>
                         </div>
                         <div class="terminal-body flex-1 whitespace-pre-wrap" id="terminal-box">{{ logContent || 'waiting for output...' }}</div>
@@ -121,7 +122,7 @@
             </div>
         </main>
 
-        <!-- 弹窗：编辑/导入 结构类似，都加上了 bf-card 的背景效果 -->
+        <!-- 编辑与导入弹窗不变 -->
         <div v-if="showEditModal" class="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
             <div class="bf-card w-full max-w-3xl max-h-[90vh] flex flex-col">
                 <div class="p-4 border-b flex justify-between items-center"><h3 class="text-xl font-bold">{{ isEditing ? '编辑配置' : '新建任务' }}</h3><button @click="showEditModal = false" class="text-2xl">&times;</button></div>
@@ -154,13 +155,61 @@
         </div>
     </div>
 
-    <!-- Vue 逻辑基本复用，新增了 exportJson -->
     <script>
         const { createApp } = Vue;
         createApp({
-            data() { return { currentView: 'list', jobs: [], jobDetail: null, activeJobName: '', activeLogId: null, logContent: '', showRunPanel: false, runParams: {}, pollTimer: null, logPollTimer: null, showImportModal: false, importJsonStr: '', showEditModal: false, isEditing: false, editForm: { job_name: '', job_description: '', build_periodically: '', execute_shell: '', parameters: [] } } },
-            mounted() { this.loadData(); this.pollTimer = setInterval(this.loadData, 2000); },
+            data() { 
+                return { 
+                    currentView: 'list', jobs: [], jobDetail: null, activeJobName: '', activeLogId: null, 
+                    logContent: '', showRunPanel: false, runParams: {}, pollTimer: null, logPollTimer: null, 
+                    showImportModal: false, importJsonStr: '', showEditModal: false, isEditing: false, 
+                    now: new Date(), nowTimer: null, // 全局时钟，用于计算耗时
+                    editForm: { job_name: '', job_description: '', build_periodically: '', execute_shell: '', parameters: [] } 
+                } 
+            },
+            computed: {
+                // 找到当前正在查看日志的那条历史记录
+                activeRun() {
+                    if (!this.jobDetail || !this.activeLogId) return null;
+                    return this.jobDetail.history.find(r => r.build_id === this.activeLogId);
+                }
+            },
+            mounted() { 
+                this.loadData(); 
+                this.pollTimer = setInterval(this.loadData, 2000);
+                // 启动全局心跳，每秒更新一下 this.now
+                this.nowTimer = setInterval(() => { this.now = new Date(); }, 1000);
+            },
+            unmounted() {
+                clearInterval(this.nowTimer);
+            },
             methods: {
+                // --- 耗时计算逻辑 ---
+                formatDuration(startStr, endStr, status) {
+                    if (!startStr) return '';
+                    // 兼容 Safari 的日期解析
+                    const start = new Date(startStr.replace(/-/g, '/'));
+                    let end;
+                    
+                    if (status === 'RUNNING') {
+                        end = this.now; // 运行中：当前时间 - 开始时间
+                    } else {
+                        if (!endStr) return '-';
+                        end = new Date(endStr.replace(/-/g, '/')); // 已结束：结束时间 - 开始时间
+                    }
+
+                    let diff = Math.floor((end - start) / 1000);
+                    if (diff < 0) diff = 0;
+                    
+                    const h = Math.floor(diff / 3600);
+                    const m = Math.floor((diff % 3600) / 60);
+                    const s = diff % 60;
+                    
+                    if (h > 0) return `${h}h ${m}m ${s}s`;
+                    if (m > 0) return `${m}m ${s}s`;
+                    return `${s}s`;
+                },
+
                 goHome() { this.currentView = 'list'; this.activeJobName = ''; this.jobDetail = null; this.clearLogPoll(); this.loadData(); },
                 async goToDetail(name) { this.activeJobName = name; this.currentView = 'detail'; this.showRunPanel = false; await this.loadData(); if (this.jobDetail && this.jobDetail.history.length > 0) { this.selectLog(this.jobDetail.history[0].build_id); } },
                 async loadData() { if (this.currentView === 'list') { const res = await fetch('/api/jobs'); this.jobs = await res.json() || []; } else if (this.currentView === 'detail' && this.activeJobName) { const res = await fetch(`/api/job/detail?name=${encodeURIComponent(this.activeJobName)}`); if(res.ok) { this.jobDetail = await res.json(); } else { this.goHome(); } } },
@@ -174,7 +223,6 @@
                 openEditModal(job) { if (job) { this.isEditing = true; this.editForm = { job_name: job.job_name, job_description: job.job_description, build_periodically: (job.build_periodically || []).join('\n'), execute_shell: (job.execute_shell || []).join('\n'), parameters: (job.parameters||[]).map(p=>({...p, _choiceStr: (p.choices||[]).join(',')})) }; } else { this.isEditing = false; this.editForm = { job_name: '', job_description: '', build_periodically: '', execute_shell: '', parameters: [] }; } this.showEditModal = true; },
                 async saveJob() { if (!this.editForm.job_name) return alert('任务名称不能为空！'); let params = this.editForm.parameters.map(p => { let obj = { type: p.type, name: p.name, description: p.description, default_value: p.default_value, choices: [] }; if (p.type === 'Choice' && p._choiceStr) { obj.choices = p._choiceStr.split(',').map(s=>s.trim()).filter(s=>s!==''); obj.default_value = obj.choices[0]; } return obj; }); const payload = { job_name: this.editForm.job_name, job_description: this.editForm.job_description, build_periodically: this.editForm.build_periodically.split('\n').filter(s=>s.trim()), execute_shell: [this.editForm.execute_shell], parameters: params }; await fetch('/api/job/save', { method: 'POST', body: JSON.stringify(payload) }); this.showEditModal = false; this.loadData(); },
                 async confirmImport() { if (!this.importJsonStr.trim()) return; try { let cleanStr = this.importJsonStr.replace(/\bNone\b/g, 'null').replace(/\bTrue\b/g, 'true').replace(/\bFalse\b/g, 'false'); let parsedData = (new Function("return " + cleanStr))(); await fetch('/api/import', { method: 'POST', body: JSON.stringify(parsedData) }); alert('✅ 导入成功!'); this.showImportModal = false; this.goHome(); } catch (e) { alert("❌ 格式错误"); } },
-                // === 新增：一键导出 JSON 功能 ===
                 exportJson() { window.open('/api/export', '_blank'); }
             }
         }).mount('#app');

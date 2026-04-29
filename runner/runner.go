@@ -19,7 +19,7 @@ import (
 const logsDir = "logs"
 
 var (
-	cancelFunc = make(map[string]context.CancelFunc) // jobName -> cancel
+	cancelFunc = make(map[string]context.CancelFunc)
 	mutex      sync.RWMutex
 )
 
@@ -31,7 +31,7 @@ func Execute(job models.Job, params map[string]string) {
 	mutex.Lock()
 	if _, isRunning := cancelFunc[job.JobName]; isRunning {
 		mutex.Unlock()
-		return // 防止重复运行
+		return
 	}
 
 	buildID := store.GenerateBuildID(job.JobName)
@@ -41,6 +41,7 @@ func Execute(job models.Job, params map[string]string) {
 		BuildID:   buildID,
 		JobName:   job.JobName,
 		StartTime: time.Now().Format("2006-01-02 15:04:05"),
+		EndTime:   "", // 刚开始为空
 		Status:    "RUNNING",
 		LogFile:   logFileName,
 	}
@@ -58,7 +59,7 @@ func Execute(job models.Job, params map[string]string) {
 
 	logFile, err := os.Create(logFileName)
 	if err != nil {
-		store.UpdateHistoryStatus(job.JobName, buildID, "FAILED")
+		store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Format("2006-01-02 15:04:05"))
 		return
 	}
 	defer logFile.Close()
@@ -78,40 +79,28 @@ func Execute(job models.Job, params map[string]string) {
 		cmd = exec.CommandContext(ctx, "bash", "-c", script)
 	}
 
-	// ==========================================
-	// 核心黑科技：强制注入环境变量，防止程序输出缓冲
-	// ==========================================
 	env := os.Environ()
-	// 1. 强制 Python 实时输出日志
 	env = append(env, "PYTHONUNBUFFERED=1")
-	// 2. 强制 Node.js 等程序在写入文件时依然保留带颜色的日志
-	env = append(env, "FORCE_COLOR=1") 
-	
+	env = append(env, "FORCE_COLOR=1")
 	for k, v := range params {
 		env = append(env, fmt.Sprintf("%s=%s", k, v))
 	}
 	cmd.Env = env
 
-	// ==========================================
-	// 核心黑科技 2：使用管道读取并强制 Sync 刷入硬盘
-	// ==========================================
 	stdoutPipe, _ := cmd.StdoutPipe()
 	stderrPipe, _ := cmd.StderrPipe()
 
 	logFile.WriteString(fmt.Sprintf("=== 🚀 开始构建: #%d ===\n", buildID))
-	logFile.Sync() // 立即刷入硬盘
+	logFile.Sync()
 
-	// 启动命令
 	if err := cmd.Start(); err != nil {
 		logFile.WriteString(fmt.Sprintf("\n=== ❌ 启动失败: %v ===", err))
-		store.UpdateHistoryStatus(job.JobName, buildID, "FAILED")
+		store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Format("2006-01-02 15:04:05"))
 		return
 	}
 
-	// 创建一个多路复用器，把标准输出和错误输出实时写入文件并同步磁盘
 	var wg sync.WaitGroup
 	wg.Add(2)
-	
 	streamLogger := func(r io.Reader) {
 		defer wg.Done()
 		buf := make([]byte, 1024)
@@ -119,32 +108,33 @@ func Execute(job models.Job, params map[string]string) {
 			n, err := r.Read(buf)
 			if n > 0 {
 				logFile.Write(buf[:n])
-				logFile.Sync() // 强制将刚才收到的日志立刻刷入磁盘！
+				logFile.Sync()
 			}
 			if err != nil {
 				break
 			}
 		}
 	}
-
 	go streamLogger(stdoutPipe)
 	go streamLogger(stderrPipe)
 
-	// 等待日志读取完毕和命令执行结束
 	wg.Wait()
 	err = cmd.Wait()
+
+	// === 重点修改：记录执行完成时间 ===
+	endTime := time.Now().Format("2006-01-02 15:04:05")
 
 	if err != nil {
 		if ctx.Err() == context.Canceled {
 			logFile.WriteString("\n=== 🛑 任务被手动中断 ===")
-			store.UpdateHistoryStatus(job.JobName, buildID, "ABORTED")
+			store.UpdateHistoryStatus(job.JobName, buildID, "ABORTED", endTime)
 		} else {
 			logFile.WriteString(fmt.Sprintf("\n=== ❌ 执行失败: %v ===", err))
-			store.UpdateHistoryStatus(job.JobName, buildID, "FAILED")
+			store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", endTime)
 		}
 	} else {
 		logFile.WriteString("\n=== ✅ 执行成功 ===")
-		store.UpdateHistoryStatus(job.JobName, buildID, "SUCCESS")
+		store.UpdateHistoryStatus(job.JobName, buildID, "SUCCESS", endTime)
 	}
 	logFile.Sync()
 }
@@ -178,7 +168,7 @@ func ReadLog(jobName string, buildID int) string {
 	stat, _ := file.Stat()
 	size := stat.Size()
 	start := int64(0)
-	if size > 1024*100 { // 最多读取最后 100KB
+	if size > 1024*100 {
 		start = size - 1024*100
 	}
 	file.Seek(start, 0)

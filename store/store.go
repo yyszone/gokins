@@ -12,7 +12,7 @@ const historyFile = "history.json"
 
 var (
 	jobs    []models.Job
-	history map[string][]models.BuildRecord // jobName -> records
+	history map[string][]models.BuildRecord
 	mutex   sync.RWMutex
 )
 
@@ -24,14 +24,10 @@ func Init() {
 func LoadAll() {
 	mutex.Lock()
 	defer mutex.Unlock()
-	
-	// 加载 Jobs
 	data, err := os.ReadFile(jobsFile)
 	if err == nil {
 		json.Unmarshal(data, &jobs)
 	}
-
-	// 加载 History
 	hData, err := os.ReadFile(historyFile)
 	if err == nil {
 		json.Unmarshal(hData, &history)
@@ -48,7 +44,6 @@ func SaveHistory() {
 	os.WriteFile(historyFile, data, 0644)
 }
 
-// --- Jobs API ---
 func GetJobs() []models.Job {
 	mutex.RLock()
 	defer mutex.RUnlock()
@@ -93,7 +88,7 @@ func DeleteJob(jobName string) {
 			break
 		}
 	}
-	delete(history, jobName) // 删除对应的历史记录
+	delete(history, jobName)
 	SaveJobs()
 	SaveHistory()
 	mutex.Unlock()
@@ -118,7 +113,6 @@ func TogglePause(jobName string) {
 	mutex.Unlock()
 }
 
-// --- History API ---
 func GenerateBuildID(jobName string) int {
 	mutex.RLock()
 	defer mutex.RUnlock()
@@ -126,28 +120,30 @@ func GenerateBuildID(jobName string) int {
 	if len(records) == 0 {
 		return 1
 	}
-	return records[0].BuildID + 1 // 假设索引0总是最新的
+	return records[0].BuildID + 1
 }
 
 func AddHistory(record models.BuildRecord) {
 	mutex.Lock()
 	defer mutex.Unlock()
-	// 把新记录插到最前面
 	history[record.JobName] = append([]models.BuildRecord{record}, history[record.JobName]...)
-	// 保留最近 50 条
 	if len(history[record.JobName]) > 50 {
 		history[record.JobName] = history[record.JobName][:50]
 	}
 	SaveHistory()
 }
 
-func UpdateHistoryStatus(jobName string, buildID int, status string) {
+// === 修改：增加 endTime 参数 ===
+func UpdateHistoryStatus(jobName string, buildID int, status string, endTime string) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	records := history[jobName]
 	for i, r := range records {
 		if r.BuildID == buildID {
 			history[jobName][i].Status = status
+			if endTime != "" {
+				history[jobName][i].EndTime = endTime
+			}
 			break
 		}
 	}
