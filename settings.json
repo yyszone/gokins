@@ -1,0 +1,6 @@
+{
+  "max_history_per_job": {
+    "获取电脑信息": 20
+  },
+  "global_max_history": 0
+}

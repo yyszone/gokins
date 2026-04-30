@@ -25,6 +25,9 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/job/delete", handleDeleteJob)
 	mux.HandleFunc("/api/webhook", handleWebhook) // ★ Git Webhook 触发
 	mux.HandleFunc("/api/build/rename", handleBuildRename)
+	mux.HandleFunc("/api/settings", handleGetSettings)
+	mux.HandleFunc("/api/settings/save", handleSaveSettings)
+
 }
 
 func handleBuildRename(w http.ResponseWriter, r *http.Request) {

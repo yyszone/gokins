@@ -6,7 +6,8 @@ import (
 	"net/http"
 )
 
-//go:embed index.html login.html assets/*
+//go:embed index.html login.html settings.html assets/*
+
 var UI embed.FS
 
 func RegisterRoutes(mux *http.ServeMux) {
@@ -24,6 +25,12 @@ func RegisterRoutes(mux *http.ServeMux) {
 	// 映射首页
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := UI.ReadFile("index.html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(b)
+	})
+	// 设置
+	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := UI.ReadFile("settings.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(b)
 	})

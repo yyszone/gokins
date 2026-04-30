@@ -140,15 +140,19 @@ func NextBuildID(jobName string) int {
 }
 
 func AddHistory(record models.BuildRecord) {
-	mutex.Lock()
-	defer mutex.Unlock()
-	history[record.JobName] = append([]models.BuildRecord{record}, history[record.JobName]...)
-	if len(history[record.JobName]) > 1000 {
-		history[record.JobName] = history[record.JobName][:1000]
-	}
-	SaveHistory()
-}
+    mutex.Lock()
+    defer mutex.Unlock()
+    history[record.JobName] = append([]models.BuildRecord{record}, history[record.JobName]...)
 
+    max := GetMaxHistory(record.JobName) // ← 改这一行
+    if max <= 0 {
+        max = 1000 // 安全兜底，防止无限增长
+    }
+    if len(history[record.JobName]) > max {
+        history[record.JobName] = history[record.JobName][:max]
+    }
+    SaveHistory()
+}
 func UpdateHistoryStatus(jobName string, buildID int, status string, endTime int64) {
 	mutex.Lock()
 	defer mutex.Unlock()

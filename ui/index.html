@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Gokins - Butterfly</title>
     <link rel="stylesheet" href="/assets/style.css">
+    <link rel="stylesheet" href="/assets/mobile.css">
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="icon" type="image/png" href="/assets/gokins.png">
@@ -34,7 +35,7 @@
 
             <div class="flex items-center gap-2">
                 <div class="h-8 w-px bg-gray-200 mx-2"></div>
-                <span class="text-sm font-bold text-gray-500">{{ currentUser }}</span>
+                <span @click="goSettings" class="cursor-pointer hover:text-blue-600">{{ currentUser }}</span>
                 <button @click="logout" class="bf-btn bf-btn-ghost text-red-500 border-red-100 hover:bg-red-50">退出</button>
             </div>
         </header>
@@ -455,6 +456,12 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+
+                // 设置
+                goSettings() { 
+                    window.location.href='/settings' 
+                },
+                
                  // 新增 toggleRunPanel 方法
                 toggleRunPanel() {
                     if (!this.showRunPanel) {

@@ -1,0 +1,496 @@
+/* ============================================================
+   Gokins — 手机端响应式适配
+   文件：mobile.css
+   使用方法：在 index.html / login.html 的 style.css 后面引入
+   <link rel="stylesheet" href="/assets/mobile.css">
+   ============================================================ */
+
+/* ────────────────────────────────────────────────────────────
+   断点说明
+   ≤ 768px  平板 / 大屏手机（横屏）
+   ≤ 480px  手机竖屏
+   ────────────────────────────────────────────────────────── */
+
+
+/* ============================================================
+   通用：滚动、overflow、body
+   ============================================================ */
+@media (max-width: 768px) {
+    body {
+        overflow: auto;          /* 移动端允许整体滚动 */
+        background-attachment: scroll; /* fixed-background 在手机上性能差 */
+    }
+
+    .app-shell {
+        height: auto;
+        min-height: 100svh;      /* 用 svh 兼容手机地址栏动态高度 */
+    }
+
+    .app-root {
+        height: auto;
+        min-height: 100svh;
+    }
+
+    .app-main {
+        overflow: visible;       /* 不在这里裁切，让内部元素自然撑开 */
+        padding: 12px;
+    }
+}
+
+
+/* ============================================================
+   顶部 Header
+   ============================================================ */
+@media (max-width: 768px) {
+    .bf-header {
+        height: auto;
+        min-height: 56px;
+        padding: 10px 14px;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .brand {
+        font-size: 1.1rem;
+        gap: 6px;
+    }
+
+    .breadcrumb {
+        font-size: 0.82rem;
+    }
+
+    /* 操作按钮区域（新建/导入/导出）允许换行 */
+    .bf-header > div:nth-child(2) {
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    /* 用户信息 + 退出 */
+    .bf-header > div:last-child {
+        gap: 6px;
+    }
+
+    .bf-header .text-sm {
+        font-size: 0.78rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .bf-header {
+        padding: 8px 12px;
+    }
+
+    /* 隐藏中间的操作按钮组，改为悬浮按钮或收进菜单——这里先缩小字号 */
+    .bf-btn {
+        padding: 8px 12px;
+        font-size: 0.82rem;
+        border-radius: 12px;
+    }
+}
+
+
+/* ============================================================
+   列表视图：page-layout（主内容 + 右侧运行节点侧栏）
+   ============================================================ */
+@media (max-width: 768px) {
+    .page-layout {
+        grid-template-columns: 1fr;  /* 单列 */
+        gap: 12px;
+        height: auto;
+    }
+
+    .page-main {
+        overflow-y: visible;
+        padding-right: 0;
+    }
+
+    /* 右侧"运行节点状态"面板折叠到底部，且高度自适应 */
+    .side-panel {
+        overflow: visible;
+    }
+
+    .panel-card {
+        height: auto;
+        max-height: 240px;   /* 手机上限制高度，超出可滚动 */
+    }
+}
+
+
+/* ============================================================
+   任务卡片（Job Card）
+   ============================================================ */
+@media (max-width: 768px) {
+    .job-card {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 14px 16px;
+    }
+
+    .job-card > div:first-child {
+        width: 100%;
+    }
+
+    /* 运行/配置按钮组靠右对齐 */
+    .job-card > div.flex.gap-2 {
+        align-self: flex-end;
+    }
+
+    .job-title {
+        font-size: 0.96rem;
+    }
+
+    .job-meta {
+        gap: 8px;
+        font-size: 0.82rem;
+    }
+}
+
+
+/* ============================================================
+   详情视图：detail-layout（历史列表 + 主内容）
+   ============================================================ */
+@media (max-width: 768px) {
+    .detail-layout {
+        grid-template-columns: 1fr;   /* 单列，历史在上，终端在下 */
+        height: auto;
+        gap: 12px;
+    }
+
+    /* 历史面板限高，用户可横向滑动查看 */
+    .history-panel {
+        max-height: 280px;
+    }
+
+    .history-list {
+        max-height: 200px;
+        overflow-y: auto;
+    }
+
+    /* 详情主区域 */
+    .detail-main {
+        gap: 12px;
+    }
+
+    .job-detail-card {
+        padding: 14px;
+    }
+
+    .job-detail-card h1 {
+        font-size: 1.2rem !important;
+    }
+
+    /* 操作按钮允许换行 */
+    .job-detail-card .flex.flex-wrap {
+        gap: 8px;
+    }
+}
+
+
+/* ============================================================
+   构建历史列表项
+   ============================================================ */
+@media (max-width: 480px) {
+    .history-item {
+        padding: 9px 10px;
+        gap: 8px;
+    }
+
+    .history-title {
+        font-size: 0.85rem;
+    }
+
+    .history-subtitle {
+        font-size: 0.72rem;
+    }
+
+    .history-duration {
+        font-size: 0.72rem;
+    }
+
+    .history-display-name {
+        max-width: 80px;
+        font-size: 0.72rem;
+    }
+}
+
+
+/* ============================================================
+   终端窗口（Terminal）
+   ============================================================ */
+@media (max-width: 768px) {
+    .terminal-window {
+        border-radius: 16px;
+        min-height: 280px;
+        max-height: 55svh;       /* 不超过视口高度的55%，留出操作空间 */
+    }
+
+    /* 终端头部：缩小间距，隐藏 macOS dots */
+    .terminal-header {
+        padding: 8px 10px;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    .terminal-dots {
+        display: none;           /* 手机上省略 macOS 圆点，节约横向空间 */
+    }
+
+    .terminal-title {
+        font-size: 0.82rem;
+        text-align: left;        /* 去掉居中，左对齐更自然 */
+    }
+
+    /* 终端操作按钮组允许换行 */
+    .terminal-actions {
+        gap: 6px;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
+
+    .terminal-btn {
+        padding: 6px 9px;
+        font-size: 0.75rem;
+        border-radius: 9px;
+    }
+
+    .terminal-runtime {
+        font-size: 0.72rem;
+    }
+
+    .terminal-body {
+        font-size: 0.82rem;
+        padding: 12px 14px;
+        line-height: 1.55;
+    }
+}
+
+@media (max-width: 480px) {
+    .terminal-window {
+        border-radius: 12px;
+        min-height: 240px;
+        max-height: 50svh;
+    }
+
+    .terminal-body {
+        font-size: 0.78rem;
+        padding: 10px 12px;
+    }
+}
+
+
+/* ============================================================
+   终端全屏覆盖层（terminal-overlay / terminal-window-max）
+   ============================================================ */
+@media (max-width: 768px) {
+    .terminal-overlay {
+        padding: 0;              /* 全屏时去掉 padding，充分利用空间 */
+        border-radius: 0;
+    }
+
+    .terminal-window-max {
+        border-radius: 0;
+        max-height: 100svh;
+    }
+
+    .terminal-body-overlay {
+        font-size: 0.82rem;
+        padding: 12px 14px;
+    }
+
+    .terminal-header-overlay {
+        border-radius: 0;
+    }
+}
+
+
+/* ============================================================
+   Shell 编辑器最大化
+   ============================================================ */
+@media (max-width: 768px) {
+    .shell-maximized {
+        top: 8px;
+        left: 8px;
+        right: 8px;
+        bottom: 8px;
+        border-radius: 12px;
+    }
+
+    .shell-maximized .bf-shell {
+        font-size: 0.88rem;
+    }
+}
+
+
+/* ============================================================
+   Modal 弹窗（编辑任务 / 导入）
+   ============================================================ */
+@media (max-width: 768px) {
+    .modal-mask {
+        padding: 8px;
+        align-items: flex-end;  /* 底部弹出，更符合手机交互习惯 */
+    }
+
+    .modal-card,
+    .modal-card-narrow {
+        max-width: 100%;
+        max-height: 92svh;
+        border-radius: 20px 20px 0 0;  /* 底部弹出样式 */
+    }
+
+    .modal-head {
+        padding: 14px 16px;
+    }
+
+    .modal-body {
+        padding: 14px 16px;
+        gap: 10px;
+    }
+
+    .modal-footer {
+        padding: 12px 16px;
+        gap: 8px;
+    }
+}
+
+@media (max-width: 480px) {
+    .modal-card,
+    .modal-card-narrow {
+        max-height: 95svh;
+    }
+
+    .modal-head {
+        padding: 12px 14px;
+    }
+
+    .modal-close {
+        font-size: 24px;
+    }
+}
+
+
+/* ============================================================
+   输入框 / 表单
+   ============================================================ */
+@media (max-width: 480px) {
+    .bf-input {
+        padding: 10px 12px;
+        font-size: 0.92rem;
+        border-radius: 12px;
+    }
+
+    .bf-input-small {
+        width: 100%;            /* 小屏上小输入框撑满 */
+    }
+
+    .bf-textarea {
+        min-height: 64px;
+    }
+}
+
+
+/* ============================================================
+   参数卡片（param-card）
+   ============================================================ */
+@media (max-width: 480px) {
+    .param-card {
+        padding: 12px 12px 12px 12px;
+        border-radius: 14px;
+    }
+
+    .param-delete {
+        top: 10px;
+        right: 10px;
+    }
+}
+
+
+/* ============================================================
+   运行面板（run-panel）
+   ============================================================ */
+@media (max-width: 480px) {
+    .run-panel {
+        padding: 12px;
+        border-radius: 14px;
+        margin-top: 12px;
+    }
+
+    .run-panel .max-w-xl {
+        max-width: 100%;
+    }
+}
+
+
+/* ============================================================
+   登录页（login.html）
+   ============================================================ */
+@media (max-width: 480px) {
+    body.flex.items-center.justify-center {
+        align-items: flex-start;
+        padding-top: 48px;
+    }
+
+    /* 登录卡片上下 padding 缩小 */
+    .bf-card.p-10 {
+        padding: 28px 20px !important;
+    }
+
+    .brand.scale-150 {
+        transform: scale(1.2);  /* 手机上品牌 logo 不要放那么大 */
+    }
+}
+
+
+/* ============================================================
+   其他细节优化
+   ============================================================ */
+@media (max-width: 768px) {
+    /* 滚动条在手机端隐藏（使用原生惯性滚动） */
+    ::-webkit-scrollbar {
+        width: 4px;
+        height: 4px;
+    }
+
+    /* bf-card hover 动效在触摸屏上去掉位移（避免点击时抖动） */
+    .bf-card:hover {
+        transform: none;
+    }
+
+    .bf-btn:hover {
+        transform: none;
+    }
+
+    .history-item:hover {
+        transform: none;
+    }
+
+    .running-item:hover {
+        transform: none;
+    }
+
+    .page-btn:hover:not(:disabled) {
+        transform: none;
+    }
+
+    /* 手机上避免点击高亮蓝色 */
+    * {
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    /* 编辑器块 */
+    .editor-block {
+        padding: 12px;
+        border-radius: 14px;
+    }
+
+    /* 空状态提示 */
+    .empty-state {
+        padding: 36px 16px;
+        font-size: 0.9rem;
+    }
+
+    .empty-side {
+        padding: 20px 12px;
+        font-size: 0.86rem;
+    }
+}

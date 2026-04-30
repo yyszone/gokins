@@ -35,6 +35,7 @@ func main() {
 	store.Init()
 	// 2.1
 	runner.RecoverStaleBuilds()  // 清理重启前滞留的 RUNNING 构建（依赖 store 已加载数据）
+	store.InitSettings()         // 初始化设置
 	// 3. 初始化定时调度器
 	scheduler.Init()
 	scheduler.Reload()

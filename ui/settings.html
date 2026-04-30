@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gokins - 设置</title>
+    <link rel="stylesheet" href="/assets/style.css">
+    <link rel="icon" type="image/png" href="/assets/gokins.png">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/assets/auth.js"></script>
+    <style>
+        body { overflow: auto; background-attachment: scroll; }
+        .settings-root { max-width: 860px; margin: 0 auto; padding: 24px 20px 60px; }
+
+        .s-section {
+            background: var(--card);
+            border: 1px solid rgba(255,255,255,0.58);
+            border-radius: 20px;
+            box-shadow: var(--shadow-md);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+        .s-section-head {
+            padding: 16px 20px;
+            font-weight: 800;
+            font-size: 1rem;
+            color: #0f172a;
+            border-bottom: 1px solid var(--line);
+            background: rgba(255,255,255,0.35);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .s-section-body { padding: 16px 20px; }
+
+        .s-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 12px 0;
+            border-bottom: 1px solid var(--line);
+        }
+        .s-row:last-child { border-bottom: none; padding-bottom: 0; }
+
+        .s-label { flex: 1; min-width: 0; }
+        .s-label-name {
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: #1e293b;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .s-label-hint { font-size: 0.78rem; color: #94a3b8; margin-top: 2px; }
+
+        .s-input-wrap { display: flex; align-items: center; gap: 8px; flex: none; }
+        .s-num-input {
+            width: 110px;
+            border-radius: 12px;
+            border: 1px solid rgba(203,213,225,0.95);
+            background: rgba(248,250,252,0.95);
+            padding: 8px 12px;
+            outline: none;
+            color: var(--text);
+            font-size: 0.9rem;
+            text-align: center;
+            transition: border-color .16s, box-shadow .16s;
+        }
+        .s-num-input:focus {
+            border-color: rgba(59,130,246,0.65);
+            box-shadow: 0 0 0 4px rgba(59,130,246,0.12);
+            background: white;
+        }
+        .s-unit { font-size: 0.8rem; color: #94a3b8; white-space: nowrap; }
+
+        .s-badge-unlimited {
+            font-size: 0.72rem;
+            padding: 3px 8px;
+            border-radius: 999px;
+            background: rgba(16,185,129,0.1);
+            color: #059669;
+            border: 1px solid rgba(16,185,129,0.2);
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .s-save-bar {
+            position: sticky;
+            bottom: 0;
+            background: rgba(255,255,255,0.88);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-top: 1px solid var(--line);
+            padding: 14px 20px;
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            gap: 12px;
+            z-index: 20;
+        }
+
+        .toast {
+            position: fixed;
+            bottom: 80px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #0f172a;
+            color: white;
+            padding: 10px 20px;
+            border-radius: 12px;
+            font-size: 0.9rem;
+            font-weight: 700;
+            z-index: 999;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity .25s;
+        }
+        .toast.show { opacity: 1; }
+
+        @media (max-width: 600px) {
+            .settings-root { padding: 12px 10px 80px; }
+            .s-num-input { width: 88px; }
+            .s-section-body { padding: 12px 14px; }
+        }
+    </style>
+</head>
+<body>
+<div id="app" class="app-shell">
+    <div class="app-root">
+
+        <!-- Header -->
+        <header class="bf-header">
+            <div class="flex items-center gap-4">
+                <div class="brand" @click="goHome">
+                    <span class="brand-emoji">🦋</span>
+                    <span>Gokins</span>
+                </div>
+                <div class="breadcrumb">
+                    <span class="mx-2">/</span>
+                    <span>⚙ 系统设置</span>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <div class="h-8 w-px bg-gray-200 mx-2"></div>
+                <span class="text-sm font-bold text-gray-500">{{ currentUser }}</span>
+                <button @click="logout" class="bf-btn bf-btn-ghost text-red-500 border-red-100">退出</button>
+            </div>
+        </header>
+
+        <!-- 主体 -->
+        <main class="app-main" style="overflow:auto">
+            <div class="settings-root" v-if="loaded">
+
+                <!-- 全局配置 -->
+                <div class="s-section">
+                    <div class="s-section-head">🌐 全局默认配置</div>
+                    <div class="s-section-body">
+                        <div class="s-row">
+                            <div class="s-label">
+                                <div class="s-label-name">默认最大历史条数</div>
+                                <div class="s-label-hint">所有未单独配置的任务都使用此限制，留空或 0 表示不限制</div>
+                            </div>
+                            <div class="s-input-wrap">
+                                <input
+                                    type="number"
+                                    v-model.number="settings.global_max_history"
+                                    class="s-num-input"
+                                    placeholder="不限制"
+                                    min="0"
+                                >
+                                <span class="s-unit">条</span>
+                                <span v-if="!settings.global_max_history" class="s-badge-unlimited">∞ 不限</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 任务单独配置 -->
+                <div class="s-section">
+                    <div class="s-section-head">
+                        📋 各任务历史条数限制
+                        <span style="font-size:0.78rem;color:#94a3b8;font-weight:500;margin-left:4px">留空则使用全局默认</span>
+                    </div>
+                    <div class="s-section-body">
+                        <div v-if="jobs.length === 0" style="text-align:center;padding:24px;color:#94a3b8;">
+                            暂无任务
+                        </div>
+                        <div v-for="job in jobs" :key="job.job_name" class="s-row">
+                            <div class="s-label">
+                                <div class="s-label-name">{{ job.job_name }}</div>
+                                <div class="s-label-hint" v-if="job.job_description">{{ job.job_description }}</div>
+                            </div>
+                            <div class="s-input-wrap">
+                                <input
+                                    type="number"
+                                    :value="getJobMax(job.job_name)"
+                                    @input="setJobMax(job.job_name, $event.target.value)"
+                                    class="s-num-input"
+                                    placeholder="默认"
+                                    min="0"
+                                >
+                                <span class="s-unit">条</span>
+                                <span
+                                    v-if="!getJobMax(job.job_name)"
+                                    class="s-badge-unlimited"
+                                >
+                                    {{ settings.global_max_history ? settings.global_max_history + '条' : '∞' }}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 加载中 -->
+            <div v-else style="text-align:center;padding:80px;color:#94a3b8;font-size:1rem;">
+                加载中...
+            </div>
+        </main>
+
+        <!-- 底部保存栏 -->
+        <div class="s-save-bar" v-if="loaded">
+            <span style="font-size:0.82rem;color:#94a3b8;" v-if="dirty">● 有未保存的更改</span>
+            <button @click="goHome" class="bf-btn bf-btn-ghost">返回首页</button>
+            <button @click="save" :disabled="saving" class="bf-btn bf-btn-primary">
+                {{ saving ? '保存中...' : '💾 保存设置' }}
+            </button>
+        </div>
+    </div>
+
+    <!-- Toast 提示 -->
+    <div class="toast" :class="{ show: toastVisible }">{{ toastMsg }}</div>
+</div>
+
+<script>
+const { createApp } = Vue;
+createApp({
+    data() {
+        return {
+            loaded: false,
+            saving: false,
+            dirty: false,
+            jobs: [],
+            settings: {
+                global_max_history: 0,
+                max_history_per_job: {}
+            },
+            originalJson: '',
+            currentUser: localStorage.getItem('gokins_user') || 'User',
+            toastVisible: false,
+            toastMsg: ''
+        };
+    },
+    async mounted() {
+        await Promise.all([this.loadJobs(), this.loadSettings()]);
+        this.originalJson = JSON.stringify(this.settings);
+        this.loaded = true;
+        // 监听变动
+        this.$watch('settings', () => {
+            this.dirty = JSON.stringify(this.settings) !== this.originalJson;
+        }, { deep: true });
+    },
+    methods: {
+        async loadJobs() {
+            const res = await Auth.fetch('/api/jobs');
+            this.jobs = await res.json();
+        },
+        async loadSettings() {
+            const res = await Auth.fetch('/api/settings');
+            const data = await res.json();
+            this.settings = {
+                global_max_history: data.global_max_history || 0,
+                max_history_per_job: data.max_history_per_job || {}
+            };
+        },
+        getJobMax(jobName) {
+            return this.settings.max_history_per_job[jobName] || 0;
+        },
+        setJobMax(jobName, val) {
+            const n = parseInt(val) || 0;
+            if (n > 0) {
+                this.settings.max_history_per_job[jobName] = n;
+            } else {
+                delete this.settings.max_history_per_job[jobName];
+            }
+            // 手动触发 watch（因为直接删 key Vue 不一定感知）
+            this.dirty = JSON.stringify(this.settings) !== this.originalJson;
+        },
+        async save() {
+            this.saving = true;
+            try {
+                await Auth.fetch('/api/settings/save', {
+                    method: 'POST',
+                    body: JSON.stringify(this.settings)
+                });
+                this.originalJson = JSON.stringify(this.settings);
+                this.dirty = false;
+                this.showToast('✅ 设置已保存');
+            } catch (e) {
+                this.showToast('❌ 保存失败: ' + e.message);
+            } finally {
+                this.saving = false;
+            }
+        },
+        showToast(msg) {
+            this.toastMsg = msg;
+            this.toastVisible = true;
+            setTimeout(() => { this.toastVisible = false; }, 2500);
+        },
+        goHome() { window.location.href = '/'; },
+        logout() { Auth.logout(); }
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
