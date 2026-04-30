@@ -14,12 +14,14 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"syscall"
 )
 
 const logsDir = "logs"
 
 var (
 	cancelFunc = make(map[string]context.CancelFunc)
+	runningCmds = make(map[string]*exec.Cmd)  // 正在运行的命令
 	jobQueues  sync.Map // 每个 Job 独立的执行锁，实现排队
 	logCache   sync.Map // 日志 LRU 缓存 map[string]logCacheEntry
 	mutex      sync.RWMutex
@@ -68,11 +70,13 @@ func Execute(job models.Job, params map[string]string) {
 		ctx, cancel := context.WithCancel(context.Background())
 		mutex.Lock()
 		cancelFunc[job.JobName] = cancel
+		
 		mutex.Unlock()
 
 		defer func() {
 			mutex.Lock()
 			delete(cancelFunc, job.JobName)
+			delete(runningCmds, job.JobName) // 删除正在运行的命令
 			mutex.Unlock()
 		}()
 
@@ -93,9 +97,11 @@ func Execute(job models.Job, params map[string]string) {
 			tmpBat := filepath.Join(os.TempDir(), fmt.Sprintf("%s.bat", time.Now().UnixNano()))
 			os.WriteFile(tmpBat, []byte(script), 0755)
 			defer os.Remove(tmpBat)
-			cmd = exec.CommandContext(ctx, "cmd.exe", "/C", tmpBat)
+			cmd = exec.Command("cmd.exe", "/C", tmpBat) // ✅ Windows 用 cmd.exe
+
 		} else {
-			cmd = exec.CommandContext(ctx, "bash", "-c", script)
+			cmd = exec.Command("bash", "-c", script)           // ✅ 不用 CommandContext
+    		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // ✅ 仅 Linux/Mac
 		}
 
 		env := os.Environ()
@@ -103,6 +109,11 @@ func Execute(job models.Job, params map[string]string) {
 		for k, v := range params {
 			env = append(env, fmt.Sprintf("%s=%s", k, v))
 		}
+
+		mutex.Lock()
+		runningCmds[job.JobName] = cmd
+		mutex.Unlock()
+		
 		cmd.Env = env
 
 		stdoutPipe, _ := cmd.StdoutPipe()
@@ -157,11 +168,27 @@ func Execute(job models.Job, params map[string]string) {
 }
 
 func Stop(jobName string) {
-	mutex.RLock()
-	defer mutex.RUnlock()
-	if cancel, ok := cancelFunc[jobName]; ok {
-		cancel()
-	}
+    mutex.Lock()
+    cancel, hasCancel := cancelFunc[jobName]
+    cmd, hasCmd := runningCmds[jobName]
+    mutex.Unlock()
+
+    // 标记 context 为 Canceled（保证结束后写 ABORTED 状态）
+    if hasCancel {
+        cancel()
+    }
+
+    // 杀整个进程组（负 PID = 进程组）
+    if hasCmd && cmd.Process != nil {
+        pgid := cmd.Process.Pid
+        // 先 SIGTERM，给子进程清理机会
+        syscall.Kill(-pgid, syscall.SIGTERM)
+        // 3 秒后强制 SIGKILL，确保彻底结束
+        go func() {
+            time.Sleep(3 * time.Second)
+            syscall.Kill(-pgid, syscall.SIGKILL)
+        }()
+    }
 }
 
 func IsRunning(jobName string) bool {
