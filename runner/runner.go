@@ -59,7 +59,7 @@ func Execute(job models.Job, params map[string]string) {
 		record := models.BuildRecord{
 			BuildID:   buildID,
 			JobName:   job.JobName,
-			StartTime: time.Now().Format("2006-01-02 15:04:05"),
+			StartTime: time.Now().Unix(),
 			Status:    "RUNNING",
 			LogFile:   logFileName,
 		}
@@ -78,7 +78,7 @@ func Execute(job models.Job, params map[string]string) {
 
 		logFile, err := os.Create(logFileName)
 		if err != nil {
-			store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Format("2006-01-02 15:04:05"))
+    		store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix()) // 改为 Unix()
 			return
 		}
 		defer logFile.Close()
@@ -108,12 +108,12 @@ func Execute(job models.Job, params map[string]string) {
 		stdoutPipe, _ := cmd.StdoutPipe()
 		stderrPipe, _ := cmd.StderrPipe()
 
-		logFile.WriteString(fmt.Sprintf("=== 🚀 开始构建: #%d ===\n", buildID))
+		logFile.WriteString(fmt.Sprintf("=== 📜 执行命令 ===\n%s\n===================\n\n", script))
 		logFile.Sync()
 
 		if err := cmd.Start(); err != nil {
 			logFile.WriteString(fmt.Sprintf("\n=== ❌ 启动失败: %v ===", err))
-			store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Format("2006-01-02 15:04:05"))
+			store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix())
 			return
 		}
 
@@ -139,7 +139,7 @@ func Execute(job models.Job, params map[string]string) {
 		wg.Wait()
 		err = cmd.Wait()
 
-		endTime := time.Now().Format("2006-01-02 15:04:05")
+		endTime := time.Now().Unix()
 		if err != nil {
 			if ctx.Err() == context.Canceled {
 				logFile.WriteString("\n=== 🛑 任务被手动中断 ===")

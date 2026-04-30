@@ -149,14 +149,14 @@ func AddHistory(record models.BuildRecord) {
 	SaveHistory()
 }
 
-func UpdateHistoryStatus(jobName string, buildID int, status string, endTime string) {
+func UpdateHistoryStatus(jobName string, buildID int, status string, endTime int64) {
 	mutex.Lock()
 	defer mutex.Unlock()
 	records := history[jobName]
 	for i, r := range records {
 		if r.BuildID == buildID {
 			history[jobName][i].Status = status
-			if endTime != "" {
+			if endTime != 0 {
 				history[jobName][i].EndTime = endTime
 			}
 			break

@@ -27,8 +27,8 @@ type Job struct {
 type BuildRecord struct {
 	BuildID   int    `json:"build_id"`
 	JobName   string `json:"job_name"`
-	StartTime string `json:"start_time"`
-	EndTime   string `json:"end_time"`
+	StartTime int64  `json:"start_time"` // 改为 int64 秒
+	EndTime   int64  `json:"end_time"`   // 改为 int64 秒
 	Status    string `json:"status"`  // RUNNING, SUCCESS, FAILED, ABORTED
 	LogFile   string `json:"log_file"`
 }

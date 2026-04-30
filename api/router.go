@@ -37,7 +37,7 @@ func handleExport(w http.ResponseWriter, r *http.Request) {
 type JobListView struct {
 	models.Job
 	IsRunning   bool   `json:"is_running"`
-	LastRun     string `json:"last_run"`
+	LastRun     int64  `json:"last_run"`
 	LastState   string `json:"last_state"`
 	LastBuildID int    `json:"last_build_id"`
 }
@@ -48,12 +48,13 @@ func handleGetJobs(w http.ResponseWriter, r *http.Request) {
 	for _, j := range jobs {
 		isRunning := runner.IsRunning(j.JobName)
 		history := store.GetHistory(j.JobName)
-		lastRun := "从未运行"
+		
+		var lastRun int64 = 0 // 修改这里：从 "从未运行" 改为数字 0
 		lastState := ""
 		lastBuildID := 0
 
 		if len(history) > 0 {
-			lastRun = history[0].StartTime
+			lastRun = history[0].StartTime // 现在这里类型匹配了 (int64 = int64)
 			lastState = history[0].Status
 			lastBuildID = history[0].BuildID
 		}

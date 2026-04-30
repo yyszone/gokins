@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="/assets/style.css">
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="icon" type="image/png" href="/assets/gokins.png">
+
     <script src="/assets/auth.js"></script>
 </head>
 
@@ -64,7 +66,7 @@
                                         <span v-if="job.paused" class="job-badge">已暂停</span>
                                     </h2>
                                     <div class="job-meta">
-                                        <span>🕒 最近: {{ job.last_run }}</span>
+                                        <span>🕒 最近: {{ job.last_run ? formatTime(job.last_run) : '从未运行' }}</span>
                                         <span>📅 Cron: {{ job.build_periodically.length > 0 ? job.build_periodically[0] : '无' }}</span>
                                     </div>
                                 </div>
@@ -132,7 +134,7 @@
 
                             <div class="flex-1 overflow-hidden">
                                 <div class="history-title">#{{ run.build_id }}</div>
-                                <div class="history-subtitle truncate">{{ run.start_time.substring(11) }}</div>
+                                <div class="history-subtitle truncate">{{ formatTime(run.start_time) }}</div>
                             </div>
 
                             <div class="history-duration" :class="run.status === 'RUNNING' ? 'text-blue-500 font-bold' : 'text-gray-400'">
@@ -217,9 +219,7 @@
                             </div>
                         </div>
 
-                        <div class="terminal-body" id="terminal-box">
-                            {{ logContent || 'waiting for output...' }}
-                        </div>
+                        <div class="terminal-body" id="terminal-box" v-html="parsedLogContent"></div>
                     </div>
                 </section>
             </section>
@@ -251,9 +251,8 @@
                         </div>
                     </div>
 
-                    <div class="terminal-body terminal-body-overlay" id="terminal-box-max">
-                        {{ logContent || 'waiting for output...' }}
-                    </div>
+                    <div class="terminal-body terminal-body-overlay" id="terminal-box-max" v-html="parsedLogContent"></div>
+
                 </div>
             </div>
         </main>
@@ -294,7 +293,16 @@
                     </div>
 
                     <textarea v-model="editForm.build_periodically" rows="2" placeholder="Cron定时 (例: 30 07 * * *)" class="bf-input bf-textarea font-mono"></textarea>
-                    <textarea v-model="editForm.execute_shell" rows="6" placeholder="Execute Shell" class="bf-input bf-textarea bf-shell"></textarea>
+                    <div class="shell-editor-wrapper" :class="{ 'shell-maximized': isShellMaximized }">
+                        <div class="flex justify-between items-center mb-1 px-1">
+                            <span class="font-bold text-sm text-gray-700">📜 Execute Shell</span>
+                            <button @click="isShellMaximized = !isShellMaximized" class="text-blue-500 text-sm hover:font-bold">
+                                {{ isShellMaximized ? '🗗 还原' : '🗖 最大化' }}
+                            </button>
+                        </div>
+                        <!-- 默认行数改为 10 行 -->
+                        <textarea v-model="editForm.execute_shell" rows="10" placeholder="bash / shell 脚本代码..." class="bf-input bf-textarea bf-shell w-full"></textarea>
+                    </div>
                 </div>
 
                 <div class="modal-footer">
@@ -323,6 +331,8 @@
         createApp({
             data() {
                 return {
+                    // 增加全屏状态
+                    isShellMaximized: false,
                     // 用户信息
                     currentUser: localStorage.getItem('gokins_user') || 'Admin',
                     // 视图控制
@@ -355,10 +365,60 @@
                     nowTimer: null,
                     historyPage: 1,
                     isTerminalMaximized: false,
-                    copyText: '📋 复制'
+                    copyText: '📋 复制',
+                    serverTimeOffset: 0, // 服务器与本地时间的差值
+                    now: Math.floor(Date.now() / 1000), 
                 };
             },
+
             computed: {
+
+                // 新增：解析终端日志，处理 ANSI 颜色代码和关键字高亮
+                   
+                parsedLogContent() {
+                    if (!this.logContent) return 'waiting for output...';
+                    
+                    // 1. 防 XSS，将尖括号转义
+                    let text = this.logContent.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+                    
+                    // 2. 解析 ANSI 控制码转为 span 颜色 (解决乱码问题)
+                    const ansiRegex = /\x1B\[(\d+)(;\d+)*m/g;
+                    let openSpans = 0;
+                    
+                    text = text.replace(ansiRegex, (match, p1) => {
+                        const code = parseInt(p1);
+                        // 0 恢复默认
+                        if (code === 0 || code === 39) {
+                            let closeTags = '</span>'.repeat(openSpans);
+                            openSpans = 0;
+                            return closeTags;
+                        }
+                        
+                        let color = '';
+                        if (code === 31 || code === 91) color = '#ff5f57'; // 红色(报错)
+                        else if (code === 32 || code === 92) color = '#28c840'; // 绿色(成功)
+                        else if (code === 33 || code === 93) color = '#febc2e'; // 黄色(警告)
+                        else if (code === 34 || code === 94) color = '#3b82f6'; // 蓝色
+                        else if (code === 35 || code === 95) color = '#d946ef'; // 紫色
+                        else if (code === 36 || code === 96) color = '#2dd4bf'; // 青色
+                        else if (code === 90) color = '#94a3b8'; // 灰色
+                        
+                        if (color) {
+                            openSpans++;
+                            return `<span style="color: ${color}">`;
+                        }
+                        return ''; // 忽略其它非颜色排版码
+                    });
+                    
+                    // 3. 关键字兜底高亮（针对没有颜色代码但出现 Error/Exception 的情况）
+                    text = text.replace(/(❌|Error|Exception|Failed|Traceback|失败)/gi, '<span style="color: #ff5f57; font-weight: bold;">$1</span>');
+                    text = text.replace(/(✅|SUCCESS|PASSED|成功)/g, '<span style="color: #28c840; font-weight: bold;">$1</span>');
+                    text = text.replace(/(Warning|SyntaxWarning|提示)/gi, '<span style="color: #febc2e;">$1</span>');
+
+                    // 闭合可能遗漏的标签
+                    return text + '</span>'.repeat(openSpans);
+                },
+
                 activeRun() {
                     return this.jobDetail?.history.find(r => r.build_id === this.activeLogId) || null;
                 },
@@ -399,16 +459,22 @@
                 // 核心数据加载
                 async loadData() {
                     try {
+                        let url = this.currentView === 'list' ? '/api/jobs' : `/api/job/detail?name=${encodeURIComponent(this.activeJobName)}`;
+                        const res = await Auth.fetch(url);
+
+                        // --- 建议放到这里，不管哪个页面都能校准 ---
+                        const serverDateStr = res.headers.get('Date');
+                        if (serverDateStr) {
+                            const serverTime = Math.floor(new Date(serverDateStr).getTime() / 1000);
+                            const localTime = Math.floor(Date.now() / 1000);
+                            this.serverTimeOffset = serverTime - localTime;
+                        }
+                        // ---------------------------------------
+
                         if (this.currentView === 'list') {
-                            const res = await Auth.fetch('/api/jobs');
                             this.jobs = await res.json() || [];
-                        } else if (this.currentView === 'detail' && this.activeJobName) {
-                            const res = await Auth.fetch(`/api/job/detail?name=${encodeURIComponent(this.activeJobName)}`);
-                            if (res.ok) {
-                                this.jobDetail = await res.json();
-                            } else {
-                                this.goHome();
-                            }
+                        } else if (this.currentView === 'detail') {
+                            this.jobDetail = await res.json();
                         }
                     } catch (e) {
                         console.error("加载数据失败", e);
@@ -620,17 +686,27 @@
                 },
 
                 // 工具类函数
-                formatDuration(startStr, endStr, status) {
-                    if (!startStr) return '';
-                    const start = new Date(startStr.replace(/-/g, '/'));
-                    const end = status === 'RUNNING' ? this.now : (endStr ? new Date(endStr.replace(/-/g, '/')) : null);
-                    if (!end) return '-';
-                    let diff = Math.floor((end - start) / 1000);
-                    if (diff < 0) diff = 0;
+                formatDuration(start, end, status) {
+                    if (!start) return '';
+                    
+                    // 使用校准后的当前时间
+                    const correctedNow = Math.floor(Date.now() / 1000) + this.serverTimeOffset;
+                    const endTime = status === 'RUNNING' ? correctedNow : end;
+                    
+                    let diff = endTime - start;
+                    if (diff < 0) diff = 0; // 防止负数显示
+
                     const h = Math.floor(diff / 3600), m = Math.floor((diff % 3600) / 60), s = diff % 60;
                     if (h > 0) return `${h}h ${m}m ${s}s`;
                     if (m > 0) return `${m}m ${s}s`;
                     return `${s}s`;
+                },
+
+                // 增加一个格式化显示时间的函数
+                formatTime(ts) {
+                    if (!ts) return '--:--:--';
+                    const d = new Date(ts * 1000);
+                    return d.toTimeString().substring(0, 8);
                 },
 
                 handleKeydown(e) {
