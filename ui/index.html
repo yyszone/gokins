@@ -7,10 +7,12 @@
     <link rel="stylesheet" href="/assets/style.css">
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/assets/auth.js"></script>
 </head>
+
 <body class="app-shell">
     <div id="app" class="app-root">
-        <header class="bf-header">
+                <header class="bf-header">
             <div class="flex items-center gap-4">
                 <div class="brand" @click="goHome">
                     <span class="brand-emoji">🦋</span>
@@ -26,6 +28,12 @@
                 <button @click="openEditModal(null)" class="bf-btn bf-btn-primary">➕ 新建任务</button>
                 <button @click="showImportModal = true; importJsonStr = ''" class="bf-btn bf-btn-ghost">📥 导入配置</button>
                 <button @click="exportJson" class="bf-btn bf-btn-success">📤 导出 JSON</button>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <div class="h-8 w-px bg-gray-200 mx-2"></div>
+                <span class="text-sm font-bold text-gray-500">{{ currentUser }}</span>
+                <button @click="logout" class="bf-btn bf-btn-ghost text-red-500 border-red-100 hover:bg-red-50">退出</button>
             </div>
         </header>
 
@@ -315,32 +323,39 @@
         createApp({
             data() {
                 return {
+                    // 用户信息
+                    currentUser: localStorage.getItem('gokins_user') || 'Admin',
+                    // 视图控制
                     currentView: 'list',
                     jobs: [],
                     jobDetail: null,
                     activeJobName: '',
+                    // 日志控制
                     activeLogId: null,
                     logContent: '',
+                    logPollTimer: null,
+                    // 运行面板
                     showRunPanel: false,
                     runParams: {},
-                    pollTimer: null,
-                    logPollTimer: null,
+                    // 弹窗与表单
                     showImportModal: false,
                     importJsonStr: '',
                     showEditModal: false,
                     isEditing: false,
-                    now: new Date(),
-                    nowTimer: null,
-                    historyPage: 1,
-                    isTerminalMaximized: false,
-                    copyText: '📋 复制',
                     editForm: {
                         job_name: '',
                         job_description: '',
                         build_periodically: '',
                         execute_shell: '',
                         parameters: []
-                    }
+                    },
+                    // 状态与计时
+                    pollTimer: null,
+                    now: new Date(),
+                    nowTimer: null,
+                    historyPage: 1,
+                    isTerminalMaximized: false,
+                    copyText: '📋 复制'
                 };
             },
             computed: {
@@ -361,7 +376,9 @@
             },
             mounted() {
                 this.loadData();
+                // 页面轮询任务列表
                 this.pollTimer = setInterval(this.loadData, 2000);
+                // 实时更新当前时间计算运行时长
                 this.nowTimer = setInterval(() => {
                     this.now = new Date();
                 }, 1000);
@@ -374,31 +391,31 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
-                handleKeydown(e) {
-                    if (e.key === 'Escape' && this.isTerminalMaximized) {
-                        this.isTerminalMaximized = false;
+                // 认证相关
+                logout() {
+                    Auth.logout();
+                },
+
+                // 核心数据加载
+                async loadData() {
+                    try {
+                        if (this.currentView === 'list') {
+                            const res = await Auth.fetch('/api/jobs');
+                            this.jobs = await res.json() || [];
+                        } else if (this.currentView === 'detail' && this.activeJobName) {
+                            const res = await Auth.fetch(`/api/job/detail?name=${encodeURIComponent(this.activeJobName)}`);
+                            if (res.ok) {
+                                this.jobDetail = await res.json();
+                            } else {
+                                this.goHome();
+                            }
+                        }
+                    } catch (e) {
+                        console.error("加载数据失败", e);
                     }
                 },
-                formatDuration(startStr, endStr, status) {
-                    if (!startStr) return '';
-                    const start = new Date(startStr.replace(/-/g, '/'));
-                    const end = status === 'RUNNING'
-                        ? this.now
-                        : (endStr ? new Date(endStr.replace(/-/g, '/')) : null);
 
-                    if (!end) return '-';
-
-                    let diff = Math.floor((end - start) / 1000);
-                    if (diff < 0) diff = 0;
-
-                    const h = Math.floor(diff / 3600);
-                    const m = Math.floor((diff % 3600) / 60);
-                    const s = diff % 60;
-
-                    if (h > 0) return `${h}h ${m}m ${s}s`;
-                    if (m > 0) return `${m}m ${s}s`;
-                    return `${s}s`;
-                },
+                // 导航控制
                 goHome() {
                     this.currentView = 'list';
                     this.activeJobName = '';
@@ -409,6 +426,7 @@
                     this.clearLogPoll();
                     this.loadData();
                 },
+
                 async goToDetail(name) {
                     this.activeJobName = name;
                     this.currentView = 'detail';
@@ -422,19 +440,8 @@
                         this.selectLog(this.jobDetail.history[0].build_id);
                     }
                 },
-                async loadData() {
-                    if (this.currentView === 'list') {
-                        const res = await fetch('/api/jobs');
-                        this.jobs = await res.json() || [];
-                    } else if (this.currentView === 'detail' && this.activeJobName) {
-                        const res = await fetch(`/api/job/detail?name=${encodeURIComponent(this.activeJobName)}`);
-                        if (res.ok) {
-                            this.jobDetail = await res.json();
-                        } else {
-                            this.goHome();
-                        }
-                    }
-                },
+
+                // 任务执行控制
                 openRunModalFromList(job) {
                     this.goToDetail(job.job_name).then(() => {
                         this.showRunPanel = true;
@@ -444,8 +451,9 @@
                         });
                     });
                 },
+
                 async confirmRun() {
-                    await fetch('/api/run', {
+                    await Auth.fetch('/api/run', {
                         method: 'POST',
                         body: JSON.stringify({
                             job_name: this.activeJobName,
@@ -455,57 +463,53 @@
 
                     this.showRunPanel = false;
                     this.historyPage = 1;
-
                     this.loadData().then(() => {
                         if (this.jobDetail?.history.length > 0) {
                             this.selectLog(this.jobDetail.history[0].build_id);
                         }
                     });
                 },
+
                 async stopJob() {
-                    await fetch(`/api/stop?name=${encodeURIComponent(this.activeJobName)}`);
+                    await Auth.fetch(`/api/stop?name=${encodeURIComponent(this.activeJobName)}`);
                     this.loadData();
                 },
+
                 async togglePause() {
-                    await fetch(`/api/pause?name=${encodeURIComponent(this.activeJobName)}`);
+                    await Auth.fetch(`/api/pause?name=${encodeURIComponent(this.activeJobName)}`);
                     this.loadData();
                 },
+
+                // 日志查看与轮询
                 selectLog(buildId) {
                     this.activeLogId = buildId;
                     this.refreshLog();
                     this.clearLogPoll();
-                    this.logPollTimer = setInterval(this.refreshLog, 1000);
+                    this.logPollTimer = setInterval(this.refreshLog, 1500); // 1.5s 轮询日志
                 },
+
                 async refreshLog() {
                     if (!this.activeLogId) return;
-
-                    const res = await fetch(`/api/logs?name=${encodeURIComponent(this.activeJobName)}&build_id=${this.activeLogId}`);
+                    const res = await Auth.fetch(`/api/logs?name=${encodeURIComponent(this.activeJobName)}&build_id=${this.activeLogId}`);
                     this.logContent = await res.text();
+                    this.scrollToBottom();
+                },
 
+                scrollToBottom() {
                     this.$nextTick(() => {
                         const box = document.getElementById(this.isTerminalMaximized ? 'terminal-box-max' : 'terminal-box');
-                        if (!box) return;
-
-                        const isAtBottom = Math.abs((box.scrollHeight - box.scrollTop) - box.clientHeight) < 20;
-                        if (isAtBottom) {
-                            box.scrollTop = box.scrollHeight;
-                        }
+                        if (box) box.scrollTop = box.scrollHeight;
                     });
                 },
+
                 clearLogPoll() {
                     if (this.logPollTimer) {
                         clearInterval(this.logPollTimer);
                         this.logPollTimer = null;
                     }
                 },
-                copyLog() {
-                    navigator.clipboard.writeText(this.logContent).then(() => {
-                        this.copyText = '✅ 已复制!';
-                        setTimeout(() => {
-                            this.copyText = '📋 复制';
-                        }, 2000);
-                    });
-                },
+
+                // 任务编辑与保存
                 openEditModal(job) {
                     if (job) {
                         this.isEditing = true;
@@ -522,32 +526,23 @@
                     } else {
                         this.isEditing = false;
                         this.editForm = {
-                            job_name: '',
-                            job_description: '',
-                            build_periodically: '',
-                            execute_shell: '',
-                            parameters: []
+                            job_name: '', job_description: '', build_periodically: '', execute_shell: '', parameters: []
                         };
                     }
                     this.showEditModal = true;
                 },
-                async saveJob() {
-                    if (!this.editForm.job_name) return alert('任务不能为空！');
 
+                async saveJob() {
+                    if (!this.editForm.job_name) return alert('任务名不能为空！');
                     const params = this.editForm.parameters.map(p => {
                         const obj = {
-                            type: p.type,
-                            name: p.name,
-                            description: p.description,
-                            default_value: p.default_value,
-                            choices: []
+                            type: p.type, name: p.name, description: p.description,
+                            default_value: p.default_value, choices: []
                         };
-
                         if (p.type === 'Choice' && p._choiceStr) {
                             obj.choices = p._choiceStr.split(',').map(s => s.trim()).filter(Boolean);
                             obj.default_value = obj.choices[0] || '';
                         }
-
                         return obj;
                     });
 
@@ -559,38 +554,78 @@
                         parameters: params
                     };
 
-                    await fetch('/api/job/save', {
+                    await Auth.fetch('/api/job/save', {
                         method: 'POST',
                         body: JSON.stringify(payload)
                     });
-
                     this.showEditModal = false;
                     this.loadData();
                 },
+
+                // 导入与导出
                 async confirmImport() {
                     if (!this.importJsonStr.trim()) return;
-
                     try {
                         const cleanStr = this.importJsonStr
                             .replace(/\bNone\b/g, 'null')
                             .replace(/\bTrue\b/g, 'true')
                             .replace(/\bFalse\b/g, 'false');
-
                         const parsedData = (new Function("return " + cleanStr))();
-                        await fetch('/api/import', {
+                        await Auth.fetch('/api/import', {
                             method: 'POST',
                             body: JSON.stringify(parsedData)
                         });
-
                         alert('✅ 导入成功!');
                         this.showImportModal = false;
                         this.goHome();
                     } catch (e) {
-                        alert('❌ 格式错误');
+                        alert('❌ 格式错误: ' + e.message);
                     }
                 },
-                exportJson() {
-                    window.open('/api/export', '_blank');
+
+                async exportJson() {
+                    try {
+                        // 使用 Auth.fetch 携带 Header 获取 Blob
+                        const res = await Auth.fetch('/api/export');
+                        const blob = await res.blob();
+                        const url = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `gokins_jobs_${new Date().getTime()}.json`;
+                        document.body.appendChild(a);
+                        a.click();
+                        window.URL.revokeObjectURL(url);
+                        document.body.removeChild(a);
+                    } catch (e) {
+                        alert("导出失败: " + e.message);
+                    }
+                },
+
+                // 工具类函数
+                formatDuration(startStr, endStr, status) {
+                    if (!startStr) return '';
+                    const start = new Date(startStr.replace(/-/g, '/'));
+                    const end = status === 'RUNNING' ? this.now : (endStr ? new Date(endStr.replace(/-/g, '/')) : null);
+                    if (!end) return '-';
+                    let diff = Math.floor((end - start) / 1000);
+                    if (diff < 0) diff = 0;
+                    const h = Math.floor(diff / 3600), m = Math.floor((diff % 3600) / 60), s = diff % 60;
+                    if (h > 0) return `${h}h ${m}m ${s}s`;
+                    if (m > 0) return `${m}m ${s}s`;
+                    return `${s}s`;
+                },
+
+                handleKeydown(e) {
+                    if (e.key === 'Escape' && this.isTerminalMaximized) {
+                        this.isTerminalMaximized = false;
+                    }
+                },
+
+                copyLog() {
+                    navigator.clipboard.writeText(this.logContent).then(() => {
+                        this.copyText = '✅ 已复制!';
+                        setTimeout(() => { this.copyText = '📋 复制'; }, 2000);
+                    });
                 }
             }
         }).mount('#app');

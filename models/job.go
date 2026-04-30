@@ -17,6 +17,10 @@ type Job struct {
 	ExecuteShell      []string    `json:"execute_shell"`
 	Parameters        []Parameter `json:"parameters"`
 	Paused            bool        `json:"paused"`
+	// WebhookToken 用于 Git Webhook 身份验证
+	// 留空则跳过验证（仅限内网可信环境）
+	// GitHub 使用 HMAC-SHA256，GitLab / 通用使用明文 token 对比
+	WebhookToken string `json:"webhook_token,omitempty"`
 }
 
 // BuildRecord 构建历史记录
@@ -24,7 +28,7 @@ type BuildRecord struct {
 	BuildID   int    `json:"build_id"`
 	JobName   string `json:"job_name"`
 	StartTime string `json:"start_time"`
-	EndTime   string `json:"end_time"` // 新增：记录结束时间
-	Status    string `json:"status"`   // RUNNING, SUCCESS, FAILED, ABORTED
+	EndTime   string `json:"end_time"`
+	Status    string `json:"status"`  // RUNNING, SUCCESS, FAILED, ABORTED
 	LogFile   string `json:"log_file"`
 }

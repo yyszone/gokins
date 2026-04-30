@@ -15,13 +15,12 @@ import (
 )
 
 func main() {
-	// === 0. 初始化系统级日志 (记录程序本身的崩溃和运行情况) ===
+	// 0. 初始化系统级日志
 	logFile, err := os.OpenFile("gokins_sys.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 	if err != nil {
 		fmt.Printf("无法创建系统日志文件: %v\n", err)
 	} else {
 		defer logFile.Close()
-		// 同时输出到控制台和文件
 		multiWriter := io.MultiWriter(os.Stdout, logFile)
 		log.SetOutput(multiWriter)
 		log.SetFlags(log.Ldate | log.Ltime | log.Lshortfile)
@@ -29,32 +28,47 @@ func main() {
 
 	log.Println("=== 启动 Gokins 引擎 ===")
 
-	// 1. 初始化执行引擎 (创建日志目录)
+	// 1. 初始化执行引擎
 	runner.Init()
 
-	// 2. 初始化数据存储 (加载 jobs 和 history)
+	// 2. 初始化数据存储
 	store.Init()
 
-	// 3. 初始化定时调度器并推送任务
+	// 3. 初始化定时调度器
 	scheduler.Init()
 	scheduler.Reload()
 
 	// 4. 注册路由
 	mux := http.NewServeMux()
-	api.RegisterRoutes(mux) // 后端 API
-	ui.RegisterRoutes(mux)  // 前端 UI 
+	api.RegisterRoutes(mux)
+	ui.RegisterRoutes(mux)
 
-	// 5. 启动服务器
+	// 5. ★ 包裹 Basic Auth 中间件
+	// 凭据通过环境变量配置，默认 admin / gokins123
+	// /api/webhook 路径自动跳过（由 Job 的 WebhookToken 独立验证）
+	authedHandler := api.BasicAuth(mux)
+
 	port := "8080"
+	user := getEnvDefault("GOKINS_USER", "admin")
 	fmt.Printf(`
 ========================================
-🚀 Gokins V3 (单页应用版) 启动成功！
-🌐 访问地址: http://localhost:%s
+🚀 Gokins 启动成功！
+🌐 访问地址:  http://localhost:%s
+🔐 Basic Auth: %s / ***
+   (可通过环境变量 GOKINS_USER / GOKINS_PASS 修改)
 ========================================
-`, port)
-	log.Printf("Gokins 正在监听端口 :%s\n", port)
+`, port, user)
 
-	if err := http.ListenAndServe(":"+port, mux); err != nil {
+	log.Printf("Gokins 正在监听端口 :%s\n", port)
+	if err := http.ListenAndServe(":"+port, authedHandler); err != nil {
 		log.Fatalf("服务器异常退出: %v", err)
 	}
 }
+
+func getEnvDefault(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+

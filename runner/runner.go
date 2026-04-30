@@ -34,7 +34,7 @@ func Init() {
 	os.MkdirAll(logsDir, 0755)
 }
 
-// 获取某个任务专属的排队锁
+// getJobLock 获取某个任务专属的排队锁
 func getJobLock(jobName string) *sync.Mutex {
 	v, _ := jobQueues.LoadOrStore(jobName, &sync.Mutex{})
 	return v.(*sync.Mutex)
@@ -43,21 +43,17 @@ func getJobLock(jobName string) *sync.Mutex {
 // Execute 异步执行，同名任务会自动排队
 func Execute(job models.Job, params map[string]string) {
 	go func() {
-		// 1. 获取任务锁（实现同任务排队机制）
 		lock := getJobLock(job.JobName)
 		lock.Lock()
 		defer lock.Unlock()
 
-		// 2. 加锁后获取唯一 BuildID (保证绝对原子性)
 		buildID := store.NextBuildID(job.JobName)
-		jobLogDir := filepath.Join(logsDir, job.JobName) // 例如 logs/test-job
-				err := os.MkdirAll(jobLogDir, 0755)             // 递归创建文件夹
-				if err != nil {
-					fmt.Printf("无法创建日志目录: %v\n", err)
-					return
-				}
-				
-		// 修改日志文件路径：logs/任务名/序号.log
+		jobLogDir := filepath.Join(logsDir, job.JobName)
+		if err := os.MkdirAll(jobLogDir, 0755); err != nil {
+			fmt.Printf("无法创建日志目录: %v\n", err)
+			return
+		}
+
 		logFileName := filepath.Join(jobLogDir, fmt.Sprintf("%d.log", buildID))
 
 		record := models.BuildRecord{
@@ -164,7 +160,7 @@ func Stop(jobName string) {
 	mutex.RLock()
 	defer mutex.RUnlock()
 	if cancel, ok := cancelFunc[jobName]; ok {
-		cancel() // 只中断当前正在执行的进程，队列里的下一个会自动开始
+		cancel()
 	}
 }
 
@@ -175,7 +171,7 @@ func IsRunning(jobName string) bool {
 	return ok
 }
 
-// ReadLog 高性能带 LRU 缓存的读取
+// ReadLog 高性能带 LRU 缓存的读取（供历史 build 查询使用）
 func ReadLog(jobName string, buildID int) string {
 	record := store.GetRecord(jobName, buildID)
 	if record == nil || record.LogFile == "" {
@@ -187,7 +183,7 @@ func ReadLog(jobName string, buildID int) string {
 		return "无法读取日志文件"
 	}
 
-	// 1. 尝试读缓存 (如果文件大小没变，直接返回内存数据，消除每秒读取的 IO)
+	// 尝试读缓存
 	if cached, ok := logCache.Load(record.LogFile); ok {
 		entry := cached.(logCacheEntry)
 		if entry.Size == stat.Size() {
@@ -195,7 +191,6 @@ func ReadLog(jobName string, buildID int) string {
 		}
 	}
 
-	// 2. 文件有更新，重新读取
 	file, err := os.Open(record.LogFile)
 	if err != nil {
 		return "无法打开日志文件"
@@ -212,8 +207,36 @@ func ReadLog(jobName string, buildID int) string {
 	io.Copy(buf, file)
 	content := buf.String()
 
-	// 3. 写入缓存
 	logCache.Store(record.LogFile, logCacheEntry{Size: size, Content: content})
 
 	return content
+}
+
+// ReadLogFrom 从指定 offset 增量读取日志，供 SSE 推送使用
+// 返回：新增内容字符串 + 新的文件偏移量
+// 若文件无更新则返回 ("", offset)，零内存分配
+func ReadLogFrom(jobName string, buildID int, offset int64) (string, int64) {
+	record := store.GetRecord(jobName, buildID)
+	if record == nil || record.LogFile == "" {
+		return "", offset
+	}
+
+	file, err := os.Open(record.LogFile)
+	if err != nil {
+		return "", offset
+	}
+	defer file.Close()
+
+	stat, err := file.Stat()
+	if err != nil || stat.Size() <= offset {
+		return "", offset
+	}
+
+	if _, err = file.Seek(offset, io.SeekStart); err != nil {
+		return "", offset
+	}
+
+	buf := new(bytes.Buffer)
+	io.Copy(buf, file)
+	return buf.String(), stat.Size()
 }

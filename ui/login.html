@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>Gokins - Login</title>
+    <link rel="stylesheet" href="/assets/style.css">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/assets/auth.js"></script>
+</head>
+<body class="flex items-center justify-center h-screen bg-slate-100">
+    <div id="app" class="w-full max-w-md p-8">
+        <div class="bf-card p-10 flex flex-col items-center">
+            <div class="brand mb-8 scale-150">
+                <span class="brand-emoji">🦋</span>
+                <span>Gokins</span>
+            </div>
+            
+            <div class="w-full space-y-4">
+                <div>
+                    <label class="text-sm font-bold text-gray-600 ml-1">用户名</label>
+                    <input v-model="user" type="text" class="bf-input mt-1" placeholder="Admin" @keyup.enter="doLogin">
+                </div>
+                <div>
+                    <label class="text-sm font-bold text-gray-600 ml-1">密码</label>
+                    <input v-model="pass" type="password" class="bf-input mt-1" placeholder="••••••" @keyup.enter="doLogin">
+                </div>
+                
+                <div v-if="error" class="text-red-500 text-sm text-center font-bold animate-bounce">
+                    {{ error }}
+                </div>
+
+                <button @click="doLogin" :disabled="loading" class="bf-btn bf-btn-primary w-full py-4 text-lg">
+                    {{ loading ? '验证中...' : '登 录' }}
+                </button>
+            </div>
+            
+            <p class="mt-8 text-xs text-gray-400">
+                默认凭据请查看系统环境变量配置
+            </p>
+        </div>
+    </div>
+
+    <script>
+        const { createApp } = Vue;
+        createApp({
+            data() {
+                return {
+                    user: '',
+                    pass: '',
+                    error: '',
+                    loading: false
+                }
+            },
+            methods: {
+                async doLogin() {
+                    if (!this.user || !this.pass) return;
+                    this.loading = true;
+                    this.error = '';
+                    
+                    try {
+                        // 临时存储尝试登录
+                        const token = btoa(`${this.user}:${this.pass}`);
+                        const res = await fetch('/api/jobs', {
+                            headers: { 'Authorization': `Basic ${token}` }
+                        });
+
+                        if (res.ok) {
+                            Auth.saveCredentials(this.user, this.pass);
+                            window.location.href = '/';
+                        } else {
+                            this.error = '账号或密码错误';
+                        }
+                    } catch (e) {
+                        this.error = '连接服务器失败';
+                    } finally {
+                        this.loading = false;
+                    }
+                }
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

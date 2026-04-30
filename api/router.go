@@ -17,21 +17,18 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/stop", handleStop)
 	mux.HandleFunc("/api/pause", handlePause)
 	mux.HandleFunc("/api/logs", handleLogs)
+	mux.HandleFunc("/api/logs/stream", handleLogsStream) // ★ SSE 增量推送
 	mux.HandleFunc("/api/import", handleImport)
-	mux.HandleFunc("/api/export", handleExport) // 新增: 导出 JSON API
+	mux.HandleFunc("/api/export", handleExport)
 	mux.HandleFunc("/api/job/save", handleSaveJob)
 	mux.HandleFunc("/api/job/delete", handleDeleteJob)
+	mux.HandleFunc("/api/webhook", handleWebhook) // ★ Git Webhook 触发
 }
 
-// === 新增导出逻辑 ===
 func handleExport(w http.ResponseWriter, r *http.Request) {
-	jobs := store.GetJobs() // 只获取配置，不带运行状态
-	
-	// 设置 Header 触发浏览器下载
+	jobs := store.GetJobs()
 	w.Header().Set("Content-Disposition", "attachment; filename=gokins_jobs.json")
 	w.Header().Set("Content-Type", "application/json")
-	
-	// 格式化输出 (带有缩进，美观)
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
 	encoder.Encode(jobs)
@@ -42,7 +39,7 @@ type JobListView struct {
 	IsRunning   bool   `json:"is_running"`
 	LastRun     string `json:"last_run"`
 	LastState   string `json:"last_state"`
-	LastBuildID int    `json:"last_build_id"` // 新增：返回最新的 Build ID
+	LastBuildID int    `json:"last_build_id"`
 }
 
 func handleGetJobs(w http.ResponseWriter, r *http.Request) {
@@ -54,13 +51,13 @@ func handleGetJobs(w http.ResponseWriter, r *http.Request) {
 		lastRun := "从未运行"
 		lastState := ""
 		lastBuildID := 0
-		
+
 		if len(history) > 0 {
 			lastRun = history[0].StartTime
 			lastState = history[0].Status
 			lastBuildID = history[0].BuildID
 		}
-		
+
 		view = append(view, JobListView{
 			Job:         j,
 			IsRunning:   isRunning,

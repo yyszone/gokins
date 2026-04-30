@@ -782,3 +782,32 @@ body {
     from { transform: rotate(0deg); }
     to { transform: rotate(360deg); }
 }
+
+/* 增加在原有 style.css 末尾 */
+
+.login-card {
+    animation: slideIn 0.5s ease-out;
+}
+
+@keyframes slideIn {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/* 输入框在错误时的抖动动画 */
+.shake {
+    animation: shake 0.4s ease-in-out;
+}
+
+@keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-8px); }
+    75% { transform: translateX(8px); }
+}
+
+/* 退出按钮特殊样式 */
+.bf-btn-ghost.text-red-500:hover {
+    background: #fef2f2 !important;
+    border-color: #fee2e2 !important;
+    color: #dc2626 !important;
+}
