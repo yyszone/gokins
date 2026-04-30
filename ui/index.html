@@ -480,21 +480,40 @@
                     this.loadData();
                 },
 
-                // 日志查看与轮询
+                // 1. 修改 selectLog，增加一个 forceScroll 参数用于首次点击强制滚到底部
                 selectLog(buildId) {
                     this.activeLogId = buildId;
-                    this.refreshLog();
+                    this.refreshLog(true); // 首次切换日志，强制滚动到底部
                     this.clearLogPoll();
-                    this.logPollTimer = setInterval(this.refreshLog, 1500); // 1.5s 轮询日志
+                    // 定时轮询时，不强制滚动（依靠内部的触底检测）
+                    this.logPollTimer = setInterval(() => this.refreshLog(false), 1500); 
                 },
 
-                async refreshLog() {
+                // 2. 修改 refreshLog，增加是否在底部的检测
+                async refreshLog(forceScroll = false) {
                     if (!this.activeLogId) return;
+
+                    // 获取滚动框 DOM
+                    const boxId = this.isTerminalMaximized ? 'terminal-box-max' : 'terminal-box';
+                    const box = document.getElementById(boxId);
+                    
+                    // 判断当前滚动条是否在最底部（允许 50px 的误差，防止滚动不彻底）
+                    let isAtBottom = true;
+                    if (box) {
+                        isAtBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 50;
+                    }
+
+                    // 拉取最新日志
                     const res = await Auth.fetch(`/api/logs?name=${encodeURIComponent(this.activeJobName)}&build_id=${this.activeLogId}`);
                     this.logContent = await res.text();
-                    this.scrollToBottom();
+
+                    // 核心修复：只有当 [首次点击] 或 [用户本来就停留在底部] 时，才执行自动向下滚动
+                    if (forceScroll || isAtBottom) {
+                        this.scrollToBottom();
+                    }
                 },
 
+                // (保持原有的 scrollToBottom 和 clearLogPoll 不变)
                 scrollToBottom() {
                     this.$nextTick(() => {
                         const box = document.getElementById(this.isTerminalMaximized ? 'terminal-box-max' : 'terminal-box');
@@ -508,7 +527,6 @@
                         this.logPollTimer = null;
                     }
                 },
-
                 // 任务编辑与保存
                 openEditModal(job) {
                     if (job) {
@@ -621,11 +639,33 @@
                     }
                 },
 
-                copyLog() {
-                    navigator.clipboard.writeText(this.logContent).then(() => {
+                // 3. 修改 copyLog，增加针对非 HTTPS (IP访问) 的降级兼容处理
+                async copyLog() {
+                    if (!this.logContent) return;
+
+                    try {
+                        // 尝试使用现代 API (仅在 HTTPS 或 localhost 可用)
+                        if (navigator.clipboard && window.isSecureContext) {
+                            await navigator.clipboard.writeText(this.logContent);
+                        } else {
+                            // 降级方案：创建隐藏文本域，使用 execCommand 复制 (兼容内网 HTTP IP 访问)
+                            const textArea = document.createElement("textarea");
+                            textArea.value = this.logContent;
+                            textArea.style.position = "absolute";
+                            textArea.style.left = "-999999px";
+                            document.body.appendChild(textArea);
+                            textArea.focus();
+                            textArea.select();
+                            document.execCommand('copy');
+                            textArea.remove();
+                        }
+                        
                         this.copyText = '✅ 已复制!';
                         setTimeout(() => { this.copyText = '📋 复制'; }, 2000);
-                    });
+                    } catch (err) {
+                        console.error('复制失败:', err);
+                        alert('复制失败，请尝试手动选中复制。');
+                    }
                 }
             }
         }).mount('#app');
