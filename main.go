@@ -30,10 +30,11 @@ func main() {
 
 	// 1. 初始化执行引擎
 	runner.Init()
-
+	
 	// 2. 初始化数据存储
 	store.Init()
-
+	// 2.1
+	runner.RecoverStaleBuilds()  // 清理重启前滞留的 RUNNING 构建（依赖 store 已加载数据）
 	// 3. 初始化定时调度器
 	scheduler.Init()
 	scheduler.Reload()

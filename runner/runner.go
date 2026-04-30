@@ -193,11 +193,19 @@ func Stop(jobName string) {
 
 func IsRunning(jobName string) bool {
 	mutex.RLock()
-	defer mutex.RUnlock()
-	_, ok := cancelFunc[jobName]
-	return ok
-}
+	_, hasCancel := cancelFunc[jobName]
+	cmd, hasCmd := runningCmds[jobName]
+	mutex.RUnlock()
 
+	if !hasCancel {
+		return false
+	}
+	// 进程已退出（cmd.Wait 还没返回时 ProcessState 为 nil，已退出则非 nil）
+	if hasCmd && cmd.ProcessState != nil {
+		return false
+	}
+	return true
+}
 // ReadLog 高性能带 LRU 缓存的读取（供历史 build 查询使用）
 func ReadLog(jobName string, buildID int) string {
 	record := store.GetRecord(jobName, buildID)
@@ -267,3 +275,4 @@ func ReadLogFrom(jobName string, buildID int, offset int64) (string, int64) {
 	io.Copy(buf, file)
 	return buf.String(), stat.Size()
 }
+
