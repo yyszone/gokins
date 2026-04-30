@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 	"syscall"
+	
 )
 
 const logsDir = "logs"
@@ -103,9 +104,20 @@ func Execute(job models.Job, params map[string]string) {
 			cmd = exec.Command("bash", "-c", script)           // ✅ 不用 CommandContext
     		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // ✅ 仅 Linux/Mac
 		}
-
+		
+		gokinsURL := fmt.Sprintf("http://localhost:%s", os.Getenv("GOKINS_PORT"))
 		env := os.Environ()
 		env = append(env, "PYTHONUNBUFFERED=1", "FORCE_COLOR=1")
+		env = append(env, fmt.Sprintf("BUILD_NUMBER=%d", buildID))  // ★
+		env = append(env, fmt.Sprintf("JOB_NAME=%s", job.JobName))  // ★
+		env = append(env, fmt.Sprintf("GOKINS_URL=%s", gokinsURL))           // ★
+		user := os.Getenv("GOKINS_USER") 
+		if user == "" { user = "yys" }
+		pass := os.Getenv("GOKINS_PASS") 
+		if pass == "" { pass = "123456" }
+		env = append(env, fmt.Sprintf("GOKINS_USER=%s", user))
+		env = append(env, fmt.Sprintf("GOKINS_PASS=%s", pass))
+
 		for k, v := range params {
 			env = append(env, fmt.Sprintf("%s=%s", k, v))
 		}

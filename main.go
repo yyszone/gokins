@@ -49,7 +49,11 @@ func main() {
 	// /api/webhook 路径自动跳过（由 Job 的 WebhookToken 独立验证）
 	authedHandler := api.BasicAuth(mux)
 
-	port := "8080"
+	port := getEnvDefault("GOKINS_PORT", "8080")  // ★ 原来是硬编码 "8080"
+
+	// 启动前注入，让 runner 能读到
+	os.Setenv("GOKINS_PORT", port)
+	
 	user := getEnvDefault("GOKINS_USER", "admin")
 	fmt.Printf(`
 ========================================

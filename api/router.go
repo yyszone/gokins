@@ -23,6 +23,28 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/job/save", handleSaveJob)
 	mux.HandleFunc("/api/job/delete", handleDeleteJob)
 	mux.HandleFunc("/api/webhook", handleWebhook) // ★ Git Webhook 触发
+	mux.HandleFunc("/api/build/rename", handleBuildRename)
+}
+
+func handleBuildRename(w http.ResponseWriter, r *http.Request) {
+    if r.Method != http.MethodPost {
+        http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+        return
+    }
+    var req struct {
+        JobName string `json:"job_name"`
+        BuildID int    `json:"build_id"`
+        Name    string `json:"name"`
+    }
+    if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.JobName == "" || req.BuildID == 0 {
+        http.Error(w, "invalid request", http.StatusBadRequest)
+        return
+    }
+    if !store.UpdateBuildName(req.JobName, req.BuildID, req.Name) {
+        http.Error(w, "build not found", http.StatusNotFound)
+        return
+    }
+    w.WriteHeader(http.StatusOK)
 }
 
 func handleExport(w http.ResponseWriter, r *http.Request) {

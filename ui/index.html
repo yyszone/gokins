@@ -133,7 +133,11 @@
                             <span v-else class="history-icon text-gray-400">🛑</span>
 
                             <div class="flex-1 overflow-hidden">
-                                <div class="history-title">#{{ run.build_id }}</div>
+                                <!-- ★ 把 build_id 和 display_name 放在同一行 -->
+                                <div class="history-title">
+                                    #{{ run.build_id }}
+                                    <span v-if="run.display_name" class="history-display-name">{{ run.display_name }}</span>
+                                </div>
                                 <div class="history-subtitle truncate">{{ formatTime(run.start_time) }}</div>
                             </div>
 

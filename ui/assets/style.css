@@ -847,3 +847,16 @@ body {
     resize: none; /* 全屏时禁止手动拖拽大小 */
     font-size: 1.1rem; /* 全屏时字号稍微放大 */
 }
+
+.history-display-name {
+    font-size: 0.78rem;
+    color: #64748b;
+    font-weight: normal;
+    margin-left: 4px;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: inline-block;
+    vertical-align: middle;
+}

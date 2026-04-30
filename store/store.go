@@ -181,3 +181,16 @@ func GetRecord(jobName string, buildID int) *models.BuildRecord {
 	}
 	return nil
 }
+
+func UpdateBuildName(jobName string, buildID int, name string) bool {
+    mutex.Lock()
+    defer mutex.Unlock()
+    for i, r := range history[jobName] {
+        if r.BuildID == buildID {
+            history[jobName][i].DisplayName = name
+            SaveHistory()
+            return true
+        }
+    }
+    return false
+}

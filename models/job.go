@@ -31,4 +31,6 @@ type BuildRecord struct {
 	EndTime   int64  `json:"end_time"`   // 改为 int64 秒
 	Status    string `json:"status"`  // RUNNING, SUCCESS, FAILED, ABORTED
 	LogFile   string `json:"log_file"`
+	DisplayName string `json:"display_name,omitempty"` // ★ 自定义标题
+	
 }
