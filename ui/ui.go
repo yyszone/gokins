@@ -21,12 +21,8 @@ func RegisterRoutes(mux *http.ServeMux) {
 		w.Write(b)
 	})
 
-	// 映射首页 (所有非 API/Assets 路径尝试返回首页，交给前端路由或直接重定向)
+	// 映射首页
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.Redirect(w, r, "/", http.StatusFound)
-			return
-		}
 		b, _ := UI.ReadFile("index.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(b)
