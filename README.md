@@ -435,3 +435,16 @@ Gokins 自动处理：`H * * * *` Cron 语法转标准格式、Python dict 中�
 **Q：部署期间正在运行的 Build 会被中断吗？**
 
 不会。`systemctl restart` 会发送 `SIGTERM`，进程会等待所有 Build 完成后再退出（最多 10 分钟），超时才强制结束。超时被终止的 Build 下次启动时会被 `RecoverStaleBuilds` 标记为 `ABORTED`。
+
+<!-- 替换版本 -->
+systemctl stop gokins
+chmod +x  /mnt/nas/share/backup/gokins/gokins
+cp /mnt/nas/share/backup/gokins/gokins ~/gokins-app/
+systemctl start gokins
+
+<!-- 构建版本 -->
+go build \
+  -ldflags "-X gokins/version.BuildDate=$(date +%Y%m%d) \
+            -X gokins/version.CommitCount=$(git rev-list --count HEAD) \
+            -X 'gokins/version.GitMessage=$(git log -1 --pretty=%s)'" \
+  -o gokins

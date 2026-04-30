@@ -884,3 +884,29 @@ body {
     -webkit-transform: translateZ(0);
     transform: translateZ(0);
 }
+
+/* 版本提示 */
+.ver-tip {
+    font-size: 0.72rem;
+    color: #cbd5e1;
+    cursor: default;
+    position: relative;
+}
+.ver-tip::after {
+    content: attr(data-msg);
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #0f172a;
+    color: #e2e8f0;
+    font-size: 0.75rem;
+    padding: 6px 12px;
+    border-radius: 8px;
+    white-space: nowrap;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .2s;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+}
+.ver-tip:hover::after { opacity: 1; }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"sort"
+	"gokins/version"
 )
 
 func RegisterRoutes(mux *http.ServeMux) {
@@ -27,7 +28,13 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/build/rename", handleBuildRename)
 	mux.HandleFunc("/api/settings", handleGetSettings)
 	mux.HandleFunc("/api/settings/save", handleSaveSettings)
-
+	mux.HandleFunc("/api/version", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]string{
+			"version": version.String(),
+			"message": version.GitMessage,
+		})
+	})
 }
 
 func handleBuildRename(w http.ResponseWriter, r *http.Request) {
