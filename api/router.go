@@ -8,6 +8,7 @@ import (
 	"gokins/store"
 	"net/http"
 	"strconv"
+	"sort"
 )
 
 func RegisterRoutes(mux *http.ServeMux) {
@@ -89,6 +90,12 @@ func handleGetJobs(w http.ResponseWriter, r *http.Request) {
 			LastBuildID: lastBuildID,
 		})
 	}
+	
+	// ★ 按最近运行时间降序排列（从未运行的排最后）
+    sort.Slice(view, func(i, j int) bool {
+        return view[i].LastRun > view[j].LastRun
+    })
+
 	json.NewEncoder(w).Encode(view)
 }
 
