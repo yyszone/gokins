@@ -277,15 +277,36 @@
                 <div class="modal-body">
                     <input v-model="editForm.job_name" :disabled="isEditing" placeholder="任务名称 *" class="bf-input">
                     <input v-model="editForm.job_description" placeholder="任务描述" class="bf-input">
+                    <!-- 参数配置模块 -->
+                    <div class="editor-block">
+                        <div class="editor-block-head flex justify-between items-center mb-2">
+                            <span class="font-bold text-sm text-gray-700">🧩 参数配置</span>
+                            <button @click="editForm.parameters.push({type:'String'})" class="bf-btn bf-btn-soft text-xs">+ 添加参数</button>
+                        </div> <!-- ★ 确保这里闭合了 -->
 
-                    <!-- DAG 任务编辑（仅当 dag_tasks 有内容时展开，也可以点击添加） -->
+                        <div v-for="(p, idx) in editForm.parameters" :key="idx" class="param-card">
+                            <button @click="editForm.parameters.splice(idx,1)" class="param-delete">✕ 删除</button>
+                            <div class="flex gap-2 mb-2 pr-10">
+                                <select v-model="p.type" class="bf-input bf-input-small">
+                                    <option value="String">String</option>
+                                    <option value="Choice">Choice</option>
+                                </select>
+                                <input v-model="p.name" placeholder="参数名" class="bf-input flex-1">
+                            </div>
+                            <input v-model="p.description" placeholder="参数描述" class="bf-input mb-2">
+                            <input v-if="p.type==='String'" v-model="p.default_value" placeholder="默认值" class="bf-input">
+                            <input v-if="p.type==='Choice'" v-model="p._choiceStr" placeholder="选项(逗号分隔)" class="bf-input">
+                        </div>
+                    </div>
+
+                    <!-- DAG 任务编辑模块 -->
                     <div class="editor-block" v-if="editForm.dag_tasks.length > 0 || showDagEditor">
                         <div class="flex justify-between items-center mb-2">
                             <span class="font-bold text-sm text-gray-700">🧬 DAG 子任务</span>
                             <button @click="addDagTask" class="bf-btn bf-btn-soft text-xs">+ 添加子任务</button>
                         </div>
 
-                        <div v-for="(task, idx) in editForm.dag_tasks" :key="idx" class="dag-task-card">
+                        <div v-for="(task, idx) in editForm.dag_tasks" :key="idx" class="dag-task-card mb-4 border rounded p-2 bg-white">
                             <div class="flex gap-2 mb-1 items-center">
                                 <input v-model="task.name" placeholder="任务名(唯一)" class="bf-input bf-input-small flex-1" />
                                 <input v-model="task._needsStr" placeholder="依赖(逗号分隔)" class="bf-input bf-input-small flex-1" />
@@ -319,7 +340,7 @@
                     <button @click="showEditModal = false" class="bf-btn bf-btn-ghost">取消</button>
                     <button @click="saveJob" class="bf-btn bf-btn-primary">保存</button>
                 </div>
-            </div>
+                </div>
         </div>
 
         <!-- 导入 -->
