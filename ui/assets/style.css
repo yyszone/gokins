@@ -1115,3 +1115,53 @@ footer {
 .t-panel-cmd .t-panel-body {
     background: rgba(13, 17, 23, 0.8); /* 稍微深一点的背景区分代码块 */
 }
+
+
+/* ================= 业务日志深度定制美化 ================= */
+
+/* 1. IP 节点小标题分割线 (======192.168.31.xxx======) */
+.t-line-wrapper { padding: 0; min-height: auto; }
+.t-ip-divider {
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(90deg, rgba(88,166,255,0) 0%, rgba(88,166,255,0.12) 50%, rgba(88,166,255,0) 100%);
+    color: #58a6ff; font-weight: bold; padding: 10px 0; margin: 16px 0 8px; 
+    border-top: 1px dashed rgba(88,166,255,0.25); border-bottom: 1px dashed rgba(88,166,255,0.25);
+}
+.t-ip-text { 
+    font-family: monospace; font-size: 1.1rem; background: #0d1117; 
+    padding: 2px 10px; border-radius: 6px; margin-left: 8px; border: 1px solid #388bfd;
+}
+
+/* 2. 自定义业务日志头 [文件路径 > 模块] */
+.t-log-file { color: #8b949e; font-weight: 500; font-size: 0.8rem; margin-right: 4px; }
+
+/* 3. Python logging (时间 - 模块 - INFO - 消息) */
+.t-log-module { color: #d2a8ff; font-weight: 700; margin-right: 6px; }
+.t-log-level { padding: 1px 5px; border-radius: 4px; font-weight: 800; font-size: 0.72rem; margin-right: 6px; }
+.t-lvl-info { background: #1f6feb; color: #fff; }
+.t-lvl-warning { background: #d29922; color: #fff; }
+.t-lvl-error, .t-lvl-critical { background: #f85149; color: #fff; }
+.t-lvl-debug { background: #484f58; color: #fff; }
+.t-log-msg { color: #e6edf3; }
+
+/* 4. 网络断连/报错行深度定制 */
+.t-line-error-net { 
+    background: rgba(248, 81, 73, 0.12); 
+    border-left: 4px solid #f85149; 
+    padding: 6px 16px; 
+    margin: 4px 0; 
+}
+.t-net-err-text { color: #ff7b72; font-weight: 600; text-decoration: underline wavy rgba(248, 81, 73, 0.4); }
+
+/* 5. Cloudflare 及进度加载徽章 */
+.t-uploading { 
+    background: #0284c7; color: #fff; padding: 2px 8px; 
+    border-radius: 12px; font-size: 0.8rem; font-weight: bold; 
+    box-shadow: 0 0 8px rgba(2,132,199,0.5);
+}
+
+/* 6. 测试汇总面板 与 CF 部署面板 */
+.t-panel-summary { border-color: rgba(248, 81, 73, 0.4); }
+.t-panel-summary .t-panel-head { background: rgba(248, 81, 73, 0.2); color: #ff7b72; }
+.t-panel-deploy { border-color: rgba(245, 158, 11, 0.4); }
+.t-panel-deploy .t-panel-head { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
