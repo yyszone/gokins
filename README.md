@@ -333,20 +333,23 @@ func WaitAllBuilds(timeout time.Duration) {
 
 ```ini
 [Unit]
-Description=Gokins CI Server
+Description=Gokins CI Service
 After=network.target
 
 [Service]
-Type=simple
-User=yys
-WorkingDirectory=/home/yys/gokins-app
-ExecStart=/home/yys/gokins-app/gokins
+User=root
+Group=root
+WorkingDirectory=/root/gokins-app
+
+# 简单直接运行，不再需要 bash -lc 或 mise
+ExecStart=/root/gokins-app/gokins
+
 Restart=always
-RestartSec=3
-# 发送 SIGTERM 后最多等待 15 分钟再强制 SIGKILL
-TimeoutStopSec=900
-Environment=GOKINS_USER=admin
-Environment=GOKINS_PASS=yourpassword
+
+# 只需要最基础的系统 PATH
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl"
+Environment=GOKINS_USER=yys
+Environment=GOKINS_PASS=123456
 
 [Install]
 WantedBy=multi-user.target
