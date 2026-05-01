@@ -52,7 +52,7 @@ const LogParser = {
             // 新增：short test summary info (Pytest失败总结)
             if (pureText.includes('short test summary info')) {
                 closeBlock(); currentBlock = 'summary'; blockCount++;
-                tocItems.push({ id: `t-anchor-${blockCount}`, label: '📊 测试汇总', color: '#ff7b72' });
+                tocItems.push({ id: `t-anchor-${blockCount}`, label: '📊 失败汇总', color: '#ff7b72' });
                 html += `<div class="t-panel t-panel-summary" data-anchor="t-anchor-${blockCount}">
                             <div class="t-panel-head">📊 失败测试汇总 (Test Summary)</div>
                             <div class="t-panel-body">`;
