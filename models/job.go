@@ -21,6 +21,8 @@ type Job struct {
 	// 留空则跳过验证（仅限内网可信环境）
 	// GitHub 使用 HMAC-SHA256，GitLab / 通用使用明文 token 对比
 	WebhookToken string `json:"webhook_token,omitempty"`
+	// ★ 新增：如果配置了 DagTasks，则优先按 DAG 模式并发执行
+	DagTasks[]DagTask   `json:"dag_tasks,omitempty"`
 }
 
 // BuildRecord 构建历史记录
@@ -33,4 +35,11 @@ type BuildRecord struct {
 	LogFile   string `json:"log_file"`
 	DisplayName string `json:"display_name,omitempty"` // ★ 自定义标题
 	
+}
+
+// DagTask DAG中的单个子任务
+type DagTask struct {
+	Name    string   `json:"name"`    // 任务名，必须唯一
+	Script  []string `json:"script"`  // 要执行的 shell 脚本
+	Needs[]string `json:"needs"`   // 依赖的前置任务 Name 列表
 }

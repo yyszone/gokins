@@ -275,27 +275,28 @@
                     <input v-model="editForm.job_name" :disabled="isEditing" placeholder="任务名称 *" class="bf-input">
                     <input v-model="editForm.job_description" placeholder="任务描述" class="bf-input">
 
-                    <div class="editor-block">
-                        <div class="editor-block-head">
-                            <span class="font-bold">参数配置</span>
-                            <button @click="editForm.parameters.push({type:'String'})" class="text-blue-500 text-sm">+ 添加</button>
+                    <!-- DAG 任务编辑（仅当 dag_tasks 有内容时展开，也可以点击添加） -->
+                    <div class="editor-block" v-if="editForm.dag_tasks.length > 0 || showDagEditor">
+                        <div class="flex justify-between items-center mb-2">
+                            <span class="font-bold text-sm text-gray-700">🧬 DAG 子任务</span>
+                            <button @click="addDagTask" class="bf-btn bf-btn-soft text-xs">+ 添加子任务</button>
                         </div>
 
-                        <div v-for="(p, idx) in editForm.parameters" :key="idx" class="param-card">
-                            <button @click="editForm.parameters.splice(idx,1)" class="param-delete">删除</button>
-
-                            <div class="flex gap-2 mb-2">
-                                <select v-model="p.type" class="bf-input bf-input-small">
-                                    <option value="String">String</option>
-                                    <option value="Choice">Choice</option>
-                                </select>
-                                <input v-model="p.name" placeholder="参数名" class="bf-input flex-1">
+                        <div v-for="(task, idx) in editForm.dag_tasks" :key="idx" class="dag-task-card">
+                            <div class="flex gap-2 mb-1 items-center">
+                                <input v-model="task.name" placeholder="任务名(唯一)" class="bf-input bf-input-small flex-1" />
+                                <input v-model="task._needsStr" placeholder="依赖(逗号分隔)" class="bf-input bf-input-small flex-1" />
+                                <button @click="editForm.dag_tasks.splice(idx, 1)" class="text-red-400 hover:text-red-600 text-sm px-1">✕</button>
                             </div>
-
-                            <input v-model="p.description" placeholder="描述" class="bf-input mb-2">
-                            <input v-if="p.type==='String'" v-model="p.default_value" placeholder="默认值" class="bf-input">
-                            <input v-if="p.type==='Choice'" v-model="p._choiceStr" placeholder="选项(逗号分隔)" class="bf-input">
+                            <textarea v-model="task._scriptStr" rows="3" placeholder="Shell 脚本..." class="bf-input bf-textarea bf-shell w-full"></textarea>
                         </div>
+                    </div>
+
+                    <!-- 没有 dag_tasks 时显示一个添加入口 -->
+                    <div v-else class="text-center py-2">
+                        <button @click="showDagEditor = true; addDagTask()" class="text-blue-400 text-sm hover:underline">
+                            ＋ 切换为 DAG 多任务模式
+                        </button>
                     </div>
 
                     <textarea v-model="editForm.build_periodically" rows="2" placeholder="Cron定时 (例: 30 07 * * *)" class="bf-input bf-textarea font-mono"></textarea>
@@ -342,6 +343,7 @@
         createApp({
             data() {
                 return {
+                    showDagEditor: false, 
                     appVersion: 'dev',
                     commitMsg: '',
                     // 增加全屏状态
@@ -370,7 +372,8 @@
                         job_description: '',
                         build_periodically: '',
                         execute_shell: '',
-                        parameters: []
+                        parameters: [],
+                        dag_tasks: []   // ← 新增
                     },
                     // 状态与计时
                     pollTimer: null,
@@ -426,7 +429,9 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
-
+                addDagTask() {
+                        this.editForm.dag_tasks.push({ name: '', _needsStr: '', _scriptStr: '', script: [], needs: [] });
+                    },
                 // 设置
                 goSettings() { 
                     window.location.href='/settings' 
@@ -640,6 +645,13 @@
                 openEditModal(job) {
                     if (job) {
                         this.isEditing = true;
+                        // ✅ 把 map 结果赋给变量，再放入 editForm
+                        const mappedDagTasks = (job.dag_tasks || []).map(t => ({
+                            ...t,
+                            _needsStr: (t.needs || []).join(','),
+                            _scriptStr: (t.script || []).join('\n')
+                        }));
+
                         this.editForm = {
                             job_name: job.job_name,
                             job_description: job.job_description,
@@ -648,12 +660,14 @@
                             parameters: (job.parameters || []).map(p => ({
                                 ...p,
                                 _choiceStr: (p.choices || []).join(',')
-                            }))
+                            })),
+                            dag_tasks: mappedDagTasks  // ✅ 用转换后的
                         };
                     } else {
                         this.isEditing = false;
                         this.editForm = {
-                            job_name: '', job_description: '', build_periodically: '', execute_shell: '', parameters: []
+                            job_name: '', job_description: '', build_periodically: '',
+                            execute_shell: '', parameters: [], dag_tasks: []
                         };
                     }
                     this.showEditModal = true;
@@ -661,6 +675,7 @@
 
                 async saveJob() {
                     if (!this.editForm.job_name) return alert('任务名不能为空！');
+
                     const params = this.editForm.parameters.map(p => {
                         const obj = {
                             type: p.type, name: p.name, description: p.description,
@@ -673,12 +688,20 @@
                         return obj;
                     });
 
+                    // ✅ 把 _needsStr/_scriptStr 还原成后端需要的 needs[]/script[] 数组
+                    const dagTasks = (this.editForm.dag_tasks || []).map(t => ({
+                        name: t.name,
+                        script: (t._scriptStr || '').split('\n').filter(s => s.trim()),
+                        needs: (t._needsStr || '').split(',').map(s => s.trim()).filter(Boolean)
+                    }));
+
                     const payload = {
                         job_name: this.editForm.job_name,
                         job_description: this.editForm.job_description,
                         build_periodically: this.editForm.build_periodically.split('\n').filter(s => s.trim()),
                         execute_shell: [this.editForm.execute_shell],
-                        parameters: params
+                        parameters: params,
+                        dag_tasks: dagTasks  // ✅ 用转换后的
                     };
 
                     await Auth.fetch('/api/job/save', {

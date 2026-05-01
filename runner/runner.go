@@ -13,19 +13,18 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"time"
 	"syscall"
-	
+	"time"
 )
 
 const logsDir = "logs"
 
 var (
-	cancelFunc = make(map[string]context.CancelFunc)
-	runningCmds = make(map[string]*exec.Cmd)  // 正在运行的命令
-	jobQueues  sync.Map // 每个 Job 独立的执行锁，实现排队
-	logCache   sync.Map // 日志 LRU 缓存 map[string]logCacheEntry
-	mutex      sync.RWMutex
+	cancelFunc  = make(map[string]context.CancelFunc)
+	runningCmds = make(map[string]*exec.Cmd)
+	jobQueues   sync.Map
+	logCache    sync.Map
+	mutex       sync.RWMutex
 )
 
 type logCacheEntry struct {
@@ -37,170 +36,267 @@ func Init() {
 	os.MkdirAll(logsDir, 0755)
 }
 
-// getJobLock 获取某个任务专属的排队锁
 func getJobLock(jobName string) *sync.Mutex {
 	v, _ := jobQueues.LoadOrStore(jobName, &sync.Mutex{})
 	return v.(*sync.Mutex)
 }
 
-// Execute 异步执行，同名任务会自动排队
+// safeLogWriter 并发安全的日志写入器，防止多个 DAG 子任务日志混叠
+type safeLogWriter struct {
+	mu   sync.Mutex
+	file *os.File
+}
+
+func (s *safeLogWriter) WriteLine(prefix, content string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.file.WriteString(fmt.Sprintf("[%s] %s\n", prefix, content))
+	s.file.Sync()
+}
+
+func (s *safeLogWriter) WriteRaw(data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.file.Write(data)
+	s.file.Sync()
+}
+
+// Execute 异步执行，同名任务自动排队
 func Execute(job models.Job, params map[string]string) {
 	go func() {
 		lock := getJobLock(job.JobName)
 		lock.Lock()
 		defer lock.Unlock()
 
+		// ── 初始化构建记录 ──────────────────────────────────────────
 		buildID := store.NextBuildID(job.JobName)
 		jobLogDir := filepath.Join(logsDir, job.JobName)
 		if err := os.MkdirAll(jobLogDir, 0755); err != nil {
 			fmt.Printf("无法创建日志目录: %v\n", err)
 			return
 		}
-
 		logFileName := filepath.Join(jobLogDir, fmt.Sprintf("%d.log", buildID))
 
-		record := models.BuildRecord{
+		// ★ 打开日志文件（本次构建唯一入口）
+		logFile, err := os.OpenFile(logFileName, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+		if err != nil {
+			fmt.Printf("无法创建日志文件: %v\n", err)
+			return
+		}
+		defer logFile.Close()
+
+		safeLog := &safeLogWriter{file: logFile}
+
+		store.AddHistory(models.BuildRecord{
 			BuildID:   buildID,
 			JobName:   job.JobName,
 			StartTime: time.Now().Unix(),
 			Status:    "RUNNING",
 			LogFile:   logFileName,
-		}
-		store.AddHistory(record)
+		})
 
+		// ── Context & 取消 ──────────────────────────────────────────
 		ctx, cancel := context.WithCancel(context.Background())
 		mutex.Lock()
 		cancelFunc[job.JobName] = cancel
-		
 		mutex.Unlock()
 
 		defer func() {
 			mutex.Lock()
 			delete(cancelFunc, job.JobName)
-			delete(runningCmds, job.JobName) // 删除正在运行的命令
+			delete(runningCmds, job.JobName)
 			mutex.Unlock()
 		}()
 
-		logFile, err := os.Create(logFileName)
-		if err != nil {
-    		store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix()) // 改为 Unix()
-			return
+		// ── 公共环境变量构造 ──────────────────────────────────────────
+		buildEnv := func() []string {
+			gokinsURL := fmt.Sprintf("http://localhost:%s", os.Getenv("GOKINS_PORT"))
+			env := os.Environ()
+			env = append(env, "PYTHONUNBUFFERED=1", "FORCE_COLOR=1")
+			env = append(env, fmt.Sprintf("BUILD_NUMBER=%d", buildID))
+			env = append(env, fmt.Sprintf("JOB_NAME=%s", job.JobName))
+			env = append(env, fmt.Sprintf("GOKINS_URL=%s", gokinsURL))
+			user := os.Getenv("GOKINS_USER")
+			if user == "" {
+				user = "yys"
+			}
+			pass := os.Getenv("GOKINS_PASS")
+			if pass == "" {
+				pass = "123456"
+			}
+			env = append(env, fmt.Sprintf("GOKINS_USER=%s", user))
+			env = append(env, fmt.Sprintf("GOKINS_PASS=%s", pass))
+			for k, v := range params {
+				env = append(env, fmt.Sprintf("%s=%s", k, v))
+			}
+			return env
 		}
-		defer logFile.Close()
 
-		script := strings.Join(job.ExecuteShell, "\n")
-		for k, v := range params {
-			script = strings.ReplaceAll(script, fmt.Sprintf("${%s}", k), v)
-		}
+		// ── 核心分流：DAG 模式 vs 普通 Shell 模式 ────────────────────
+		var execErr error
 
-		var cmd *exec.Cmd
-		if runtime.GOOS == "windows" {
-			tmpBat := filepath.Join(os.TempDir(), fmt.Sprintf("%s.bat", time.Now().UnixNano()))
-			os.WriteFile(tmpBat, []byte(script), 0755)
-			defer os.Remove(tmpBat)
-			cmd = exec.Command("cmd.exe", "/C", tmpBat) // ✅ Windows 用 cmd.exe
+		if len(job.DagTasks) > 0 {
+			// ════ DAG 模式 ════════════════════════════════════════════
+			safeLog.WriteLine("DAG", fmt.Sprintf("=== 🧬 启动 DAG 工作流 (共 %d 个任务) ===", len(job.DagTasks)))
+
+			// 单个子任务执行函数（由 dag.go 的 executeDAG 并发调用）
+			executeSingleTask := func(ctx context.Context, task models.DagTask) error {
+				script := strings.Join(task.Script, "\n")
+				for k, v := range params {
+					script = strings.ReplaceAll(script, fmt.Sprintf("${%s}", k), v)
+				}
+
+				safeLog.WriteLine(task.Name, "🚀 开始执行...")
+
+				var cmd *exec.Cmd
+				if runtime.GOOS == "windows" {
+					tmpBat := filepath.Join(os.TempDir(), fmt.Sprintf("%d_%s.bat", time.Now().UnixNano(), task.Name))
+					os.WriteFile(tmpBat, []byte(script), 0755)
+					defer os.Remove(tmpBat)
+					cmd = exec.CommandContext(ctx, "cmd.exe", "/C", tmpBat)
+				} else {
+					cmd = exec.CommandContext(ctx, "bash", "-c", script)
+					cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+				}
+				cmd.Env = buildEnv()
+
+				stdoutPipe, _ := cmd.StdoutPipe()
+				stderrPipe, _ := cmd.StderrPipe()
+
+				if err := cmd.Start(); err != nil {
+					safeLog.WriteLine(task.Name, fmt.Sprintf("❌ 启动失败: %v", err))
+					return err
+				}
+
+				// 流式读取子任务输出，带任务名前缀写入日志
+				streamWithPrefix := func(r io.Reader) {
+					buf := make([]byte, 4096)
+					for {
+						n, err := r.Read(buf)
+						if n > 0 {
+							// 按行拆分并加前缀
+							lines := strings.Split(string(buf[:n]), "\n")
+							for _, line := range lines {
+								if line != "" {
+									safeLog.WriteLine(task.Name, line)
+								}
+							}
+						}
+						if err != nil {
+							break
+						}
+					}
+				}
+
+				var wg sync.WaitGroup
+				wg.Add(2)
+				go func() { defer wg.Done(); streamWithPrefix(stdoutPipe) }()
+				go func() { defer wg.Done(); streamWithPrefix(stderrPipe) }()
+				wg.Wait()
+
+				if err := cmd.Wait(); err != nil {
+					safeLog.WriteLine(task.Name, fmt.Sprintf("❌ 执行失败: %v", err))
+					return err
+				}
+				safeLog.WriteLine(task.Name, "✅ 完成")
+				return nil
+			}
+
+			execErr = executeDAG(ctx, job.DagTasks, executeSingleTask)
 
 		} else {
-			cmd = exec.Command("bash", "-c", script)           // ✅ 不用 CommandContext
-    		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // ✅ 仅 Linux/Mac
-		}
-		
-		gokinsURL := fmt.Sprintf("http://localhost:%s", os.Getenv("GOKINS_PORT"))
-		env := os.Environ()
-		env = append(env, "PYTHONUNBUFFERED=1", "FORCE_COLOR=1")
-		env = append(env, fmt.Sprintf("BUILD_NUMBER=%d", buildID))  // ★
-		env = append(env, fmt.Sprintf("JOB_NAME=%s", job.JobName))  // ★
-		env = append(env, fmt.Sprintf("GOKINS_URL=%s", gokinsURL))           // ★
-		user := os.Getenv("GOKINS_USER") 
-		if user == "" { user = "yys" }
-		pass := os.Getenv("GOKINS_PASS") 
-		if pass == "" { pass = "123456" }
-		env = append(env, fmt.Sprintf("GOKINS_USER=%s", user))
-		env = append(env, fmt.Sprintf("GOKINS_PASS=%s", pass))
+			// ════ 普通 Shell 模式 ══════════════════════════════════════
+			script := strings.Join(job.ExecuteShell, "\n")
+			for k, v := range params {
+				script = strings.ReplaceAll(script, fmt.Sprintf("${%s}", k), v)
+			}
 
-		for k, v := range params {
-			env = append(env, fmt.Sprintf("%s=%s", k, v))
-		}
+			var cmd *exec.Cmd
+			if runtime.GOOS == "windows" {
+				tmpBat := filepath.Join(os.TempDir(), fmt.Sprintf("%d_%s.bat", time.Now().UnixNano(), job.JobName))
+				os.WriteFile(tmpBat, []byte(script), 0755)
+				defer os.Remove(tmpBat)
+				cmd = exec.CommandContext(ctx, "cmd.exe", "/C", tmpBat)
+			} else {
+				cmd = exec.CommandContext(ctx, "bash", "-c", script)
+				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+			}
+			cmd.Env = buildEnv()
 
-		mutex.Lock()
-		runningCmds[job.JobName] = cmd
-		mutex.Unlock()
-		
-		cmd.Env = env
+			mutex.Lock()
+			runningCmds[job.JobName] = cmd
+			mutex.Unlock()
 
-		stdoutPipe, _ := cmd.StdoutPipe()
-		stderrPipe, _ := cmd.StderrPipe()
+			stdoutPipe, _ := cmd.StdoutPipe()
+			stderrPipe, _ := cmd.StderrPipe()
 
-		logFile.WriteString(fmt.Sprintf("=== 📜 执行命令 ===\n%s\n===================\n\n", script))
-		logFile.Sync()
+			logFile.WriteString(fmt.Sprintf("=== 📜 执行命令 ===\n%s\n===================\n\n", script))
+			logFile.Sync()
 
-		if err := cmd.Start(); err != nil {
-			logFile.WriteString(fmt.Sprintf("\n=== ❌ 启动失败: %v ===", err))
-			store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix())
-			return
-		}
+			if err := cmd.Start(); err != nil {
+				logFile.WriteString(fmt.Sprintf("\n=== ❌ 启动失败: %v ===", err))
+				store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix())
+				return
+			}
 
-		var wg sync.WaitGroup
-		wg.Add(2)
-		streamLogger := func(r io.Reader) {
-			defer wg.Done()
-			buf := make([]byte, 1024)
-			for {
-				n, err := r.Read(buf)
-				if n > 0 {
-					logFile.Write(buf[:n])
-					logFile.Sync()
-				}
-				if err != nil {
-					break
+			var wg sync.WaitGroup
+			wg.Add(2)
+			streamLogger := func(r io.Reader) {
+				defer wg.Done()
+				buf := make([]byte, 4096)
+				for {
+					n, err := r.Read(buf)
+					if n > 0 {
+						logFile.Write(buf[:n])
+						logFile.Sync()
+					}
+					if err != nil {
+						break
+					}
 				}
 			}
+			go streamLogger(stdoutPipe)
+			go streamLogger(stderrPipe)
+			wg.Wait()
+
+			execErr = cmd.Wait()
 		}
-		go streamLogger(stdoutPipe)
-		go streamLogger(stderrPipe)
 
-		wg.Wait()
-		err = cmd.Wait()
-
+		// ── 统一写最终状态 ────────────────────────────────────────────
 		endTime := time.Now().Unix()
-		if err != nil {
+		if execErr != nil {
 			if ctx.Err() == context.Canceled {
-				logFile.WriteString("\n=== 🛑 任务被手动中断 ===")
+				safeLog.WriteLine("SYSTEM", "🛑 任务被手动中断")
 				store.UpdateHistoryStatus(job.JobName, buildID, "ABORTED", endTime)
 			} else {
-				logFile.WriteString(fmt.Sprintf("\n=== ❌ 执行失败: %v ===", err))
+				safeLog.WriteLine("SYSTEM", fmt.Sprintf("❌ 执行失败: %v", execErr))
 				store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", endTime)
 			}
 		} else {
-			logFile.WriteString("\n=== ✅ 执行成功 ===")
+			safeLog.WriteLine("SYSTEM", "✅ 执行成功")
 			store.UpdateHistoryStatus(job.JobName, buildID, "SUCCESS", endTime)
 		}
-		logFile.Sync()
 	}()
 }
 
 func Stop(jobName string) {
-    mutex.Lock()
-    cancel, hasCancel := cancelFunc[jobName]
-    cmd, hasCmd := runningCmds[jobName]
-    mutex.Unlock()
+	mutex.Lock()
+	cancel, hasCancel := cancelFunc[jobName]
+	cmd, hasCmd := runningCmds[jobName]
+	mutex.Unlock()
 
-    // 标记 context 为 Canceled（保证结束后写 ABORTED 状态）
-    if hasCancel {
-        cancel()
-    }
+	if hasCancel {
+		cancel()
+	}
 
-    // 杀整个进程组（负 PID = 进程组）
-    if hasCmd && cmd.Process != nil {
-        pgid := cmd.Process.Pid
-        // 先 SIGTERM，给子进程清理机会
-        syscall.Kill(-pgid, syscall.SIGTERM)
-        // 3 秒后强制 SIGKILL，确保彻底结束
-        go func() {
-            time.Sleep(3 * time.Second)
-            syscall.Kill(-pgid, syscall.SIGKILL)
-        }()
-    }
+	if hasCmd && cmd.Process != nil {
+		pgid := cmd.Process.Pid
+		syscall.Kill(-pgid, syscall.SIGTERM)
+		go func() {
+			time.Sleep(3 * time.Second)
+			syscall.Kill(-pgid, syscall.SIGKILL)
+		}()
+	}
 }
 
 func IsRunning(jobName string) bool {
@@ -212,13 +308,13 @@ func IsRunning(jobName string) bool {
 	if !hasCancel {
 		return false
 	}
-	// 进程已退出（cmd.Wait 还没返回时 ProcessState 为 nil，已退出则非 nil）
 	if hasCmd && cmd.ProcessState != nil {
 		return false
 	}
 	return true
 }
-// ReadLog 高性能带 LRU 缓存的读取（供历史 build 查询使用）
+
+// ReadLog 带 LRU 缓存的全量读取（供历史 build 查询）
 func ReadLog(jobName string, buildID int) string {
 	record := store.GetRecord(jobName, buildID)
 	if record == nil || record.LogFile == "" {
@@ -230,7 +326,6 @@ func ReadLog(jobName string, buildID int) string {
 		return "无法读取日志文件"
 	}
 
-	// 尝试读缓存
 	if cached, ok := logCache.Load(record.LogFile); ok {
 		entry := cached.(logCacheEntry)
 		if entry.Size == stat.Size() {
@@ -255,13 +350,10 @@ func ReadLog(jobName string, buildID int) string {
 	content := buf.String()
 
 	logCache.Store(record.LogFile, logCacheEntry{Size: size, Content: content})
-
 	return content
 }
 
-// ReadLogFrom 从指定 offset 增量读取日志，供 SSE 推送使用
-// 返回：新增内容字符串 + 新的文件偏移量
-// 若文件无更新则返回 ("", offset)，零内存分配
+// ReadLogFrom 增量读取，供 SSE 推送使用
 func ReadLogFrom(jobName string, buildID int, offset int64) (string, int64) {
 	record := store.GetRecord(jobName, buildID)
 	if record == nil || record.LogFile == "" {
@@ -287,4 +379,3 @@ func ReadLogFrom(jobName string, buildID int, offset int64) (string, int64) {
 	io.Copy(buf, file)
 	return buf.String(), stat.Size()
 }
-
