@@ -315,7 +315,7 @@ func IsRunning(jobName string) bool {
 }
 
 // ReadLog 带 LRU 缓存的全量读取（供历史 build 查询）
-func ReadLog(jobName string, buildID int) string {
+func ReadLog(jobName string, buildID int, full bool) string { 
 	record := store.GetRecord(jobName, buildID)
 	if record == nil || record.LogFile == "" {
 		return "暂无日志或日志文件丢失"
@@ -326,12 +326,13 @@ func ReadLog(jobName string, buildID int) string {
 		return "无法读取日志文件"
 	}
 
-	if cached, ok := logCache.Load(record.LogFile); ok {
-		entry := cached.(logCacheEntry)
-		if entry.Size == stat.Size() {
-			return entry.Content
-		}
+    // --- 这里是你的报错点 ---
+	size := stat.Size()
+	start := int64(0)
+	if !full && size > 1024*100 { // 这里使用了 full
+		start = size - 1024*100
 	}
+    // -----------------------
 
 	file, err := os.Open(record.LogFile)
 	if err != nil {
@@ -339,17 +340,16 @@ func ReadLog(jobName string, buildID int) string {
 	}
 	defer file.Close()
 
-	size := stat.Size()
-	start := int64(0)
-	if size > 1024*100 {
-		start = size - 1024*100
-	}
 	file.Seek(start, 0)
 	buf := new(bytes.Buffer)
 	io.Copy(buf, file)
 	content := buf.String()
 
-	logCache.Store(record.LogFile, logCacheEntry{Size: size, Content: content})
+    // 只有在截断模式下才加这个提示
+	if !full && size > 1024*100 {
+		content = fmt.Sprintf("--- 📝 日志较长，已自动截断(仅显示末尾100KB)，点击上方 [查看全量] 按钮查看完整内容 ---\n\n%s", content)
+	}
+
 	return content
 }
 

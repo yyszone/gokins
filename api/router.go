@@ -156,7 +156,9 @@ func handlePause(w http.ResponseWriter, r *http.Request) {
 func handleLogs(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	buildID, _ := strconv.Atoi(r.URL.Query().Get("build_id"))
-	logStr := runner.ReadLog(name, buildID)
+	// ★ 接收前端传来的 full 参数
+    full := r.URL.Query().Get("full") == "true"
+	logStr := runner.ReadLog(name, buildID, full)
 	w.Write([]byte(logStr))
 }
 

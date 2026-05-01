@@ -213,7 +213,10 @@
                                 <span v-else-if="activeRun" class="terminal-runtime text-gray-400">
                                     Finished in {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}
                                 </span>
-
+                                 <!-- ★ 新增：全量模式切换按钮 -->
+                                <button @click="toggleFullLog" class="terminal-btn" :class="isFullLog ? 'terminal-btn-primary' : ''">
+                                    {{ isFullLog ? '📄 缩略模式' : '📑 查看全量' }}
+                                </button>
                                 <button @click="copyLog" class="terminal-btn">{{ copyText }}</button>
 
                                 <button v-if="!isTerminalMaximized" @click="isTerminalMaximized = true" class="terminal-btn terminal-btn-primary">
@@ -343,6 +346,7 @@
         createApp({
             data() {
                 return {
+                    isFullLog: false, // 是否处于全量日志模式
                     showDagEditor: false, 
                     appVersion: 'dev',
                     commitMsg: '',
@@ -429,6 +433,10 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                 toggleFullLog() {
+                    this.isFullLog = !this.isFullLog;
+                    this.refreshLog(false); // 切换后立刻刷新当前日志
+                },
                 addDagTask() {
                         this.editForm.dag_tasks.push({ name: '', _needsStr: '', _scriptStr: '', script: [], needs: [] });
                     },
@@ -618,8 +626,9 @@
                     }
 
                     // 拉取最新日志
-                    const res = await Auth.fetch(`/api/logs?name=${encodeURIComponent(this.activeJobName)}&build_id=${this.activeLogId}`);
-                    this.logContent = await res.text();
+                    // ★ 关键：根据 isFullLog 状态决定是否请求全量
+                    const res = await Auth.fetch(`/api/logs?name=${encodeURIComponent(this.activeJobName)}&build_id=${this.activeLogId}&full=${this.isFullLog}`);
+                    this.logContent = await res.text();                    
 
                     // 核心修复：只有当 [首次点击] 或 [用户本来就停留在底部] 时，才执行自动向下滚动
                     if (forceScroll || isAtBottom) {
