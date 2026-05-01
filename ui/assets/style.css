@@ -861,29 +861,6 @@ body {
     vertical-align: middle;
 }
 
-/* ── 修复：滚动时 bf-card 变白（backdrop-filter GPU 层丢失）──
-   追加到 style.css 末尾即可，不影响任何布局和性能
-   原理：强制把卡片提升为独立合成层，避免浏览器在滚动时回收它
-*/
-
-.bf-card {
-    /* 强制 GPU 合成层，解决滚动时 backdrop-filter 变白 */
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
-    /* 防止子元素的 backdrop-filter 互相干扰 */
-    isolation: isolate;
-    /* 防止背面在动画时闪烁（Safari） */
-    -webkit-backface-visibility: hidden;
-    backface-visibility: hidden;
-}
-
-/* 滚动容器也需要创建独立合成层，避免重绘传染到子卡片 */
-.page-main,
-.history-list,
-.panel-body {
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
-}
 
 /* 版本提示 */
 .ver-tip {
