@@ -23,7 +23,9 @@ const LogParser = {
             let line = rawLine.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
             const pureText = rawLine.replace(/\x1B\[\d+(;\d+)*m/g, '').trim();
 
-            const funcMatch = pureText.match(/::(test_[a-zA-Z0-9_]+)/);
+            // const funcMatch = pureText.match(/::(test_[a-zA-Z0-9_]+)/);
+            const funcMatch = pureText.match(/-k=(test_[a-zA-Z0-9_]+)/) 
+               || pureText.match(/::(test_[a-zA-Z0-9_]+)(?:\b|$)/);
             if (funcMatch) lastTestFuncName = funcMatch[1]; 
 
             // ================== 1. 区块拦截与目录锚点注入 (Panels) ==================
