@@ -574,6 +574,12 @@
                 },
 
                 async stopJob() {
+                    
+                    // ★ 新增：弹窗确认，防止误触
+                    if (!confirm(`确定要强制中断当前任务 "${this.activeJobName}" 的构建吗？`)) {
+                        return;
+                    }
+
                     await Auth.fetch(`/api/stop?name=${encodeURIComponent(this.activeJobName)}`);
                     this.loadData();
                 },
