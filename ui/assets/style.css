@@ -863,27 +863,42 @@ body {
 
 
 /* 版本提示 */
+/* ── 底部版本栏 ── */
+footer {
+    width: 100%;
+    padding: 10px 0;
+    text-align: center;
+    border-top: 1px solid rgba(148, 163, 184, 0.12);  /* 细分割线，和整体风格统一 */
+    background: transparent;
+    flex-shrink: 0;   /* 防止被 flex 布局压缩 */
+}
+
 .ver-tip {
+    display: inline-block;
     font-size: 0.72rem;
     color: #cbd5e1;
     cursor: default;
     position: relative;
+    letter-spacing: 0.4px;
 }
+
+/* 悬浮 tooltip */
 .ver-tip::after {
     content: attr(data-msg);
-    position: absolute;
-    bottom: calc(100% + 6px);
+    position: fixed;              /* 改 fixed，防止被父容器裁切 */
+    bottom: 40px;                 /* 距底部固定距离 */
     left: 50%;
     transform: translateX(-50%);
     background: #0f172a;
     color: #e2e8f0;
     font-size: 0.75rem;
-    padding: 6px 12px;
+    padding: 6px 14px;
     border-radius: 8px;
     white-space: nowrap;
     opacity: 0;
     pointer-events: none;
     transition: opacity .2s;
-    box-shadow: 0 4px 14px rgba(0,0,0,0.3);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+    z-index: 999;
 }
 .ver-tip:hover::after { opacity: 1; }
