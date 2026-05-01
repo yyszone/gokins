@@ -902,3 +902,216 @@ footer {
     z-index: 999;
 }
 .ver-tip:hover::after { opacity: 1; }
+
+
+
+/* ============================================================
+   终端日志专属结构样式 (Terminal Body Logs)
+   ============================================================ */
+
+.terminal-body {
+    padding: 10px 0 !important;
+    font-family: 'JetBrains Mono', Consolas, Monaco, monospace;
+}
+
+/* 超链接优化 */
+.terminal-link {
+    color: #58a6ff;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    padding: 0 2px;
+}
+.terminal-link:hover {
+    color: #79c0ff;
+    background: rgba(88, 166, 255, 0.15);
+    border-radius: 4px;
+}
+
+/* 基础行样式 */
+.t-line {
+    padding: 1px 16px;
+    min-height: 20px;
+    word-wrap: break-word;
+    border-left: 4px solid transparent;
+}
+.t-line:hover {
+    background: rgba(255, 255, 255, 0.04);
+}
+.empty-line {
+    min-height: 10px; /* 空行高度压低，让日志更紧凑 */
+}
+
+/* 行级高亮状态 */
+.t-line-passed {
+    background: rgba(63, 185, 80, 0.1);
+    border-left-color: #3fb950;
+}
+.t-line-error {
+    background: rgba(248, 113, 113, 0.15);
+    border-left-color: #f85149;
+    color: #ff7b72;
+}
+.t-line-warn {
+    background: rgba(210, 153, 34, 0.1);
+    border-left-color: #d29922;
+}
+.t-line-error-soft {
+    color: #ff7b72;
+}
+.t-line-highlight {
+    background: rgba(88, 166, 255, 0.08);
+    border-left-color: #58a6ff;
+    font-weight: bold;
+    margin-top: 4px;
+}
+
+/* ================= 核心区块面板 (Panels) ================= */
+.t-panel {
+    margin: 12px 16px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+}
+.t-panel-head {
+    padding: 8px 14px;
+    font-size: 0.85rem;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    display: flex;
+    align-items: center;
+}
+.t-panel-body {
+    padding: 10px 0;
+    background: rgba(0, 0, 0, 0.25);
+}
+
+/* 1. Shell 脚本块 */
+.t-panel-cmd {
+    border-color: rgba(255, 255, 255, 0.1);
+}
+.t-panel-cmd .t-panel-head {
+    background: rgba(255, 255, 255, 0.08);
+    color: #94a3b8;
+}
+
+/* 2. Pytest 测试会话块 (蓝紫色主题) */
+.t-panel-session {
+    border-color: rgba(139, 92, 246, 0.4);
+}
+.t-panel-session .t-panel-head {
+    background: rgba(139, 92, 246, 0.2);
+    color: #c4b5fd;
+    border-bottom: 1px solid rgba(139, 92, 246, 0.3);
+}
+
+/* 3. 错误与 Traceback 块 (深红色主题) */
+.t-panel-error {
+    border-color: rgba(248, 81, 73, 0.4);
+}
+.t-panel-error .t-panel-head {
+    background: rgba(248, 81, 73, 0.2);
+    color: #ff7b72;
+    border-bottom: 1px solid rgba(248, 81, 73, 0.3);
+}
+
+/* 4. 警告汇总块 (金黄色主题) */
+.t-panel-warning {
+    border-color: rgba(210, 153, 34, 0.4);
+}
+.t-panel-warning .t-panel-head {
+    background: rgba(210, 153, 34, 0.15);
+    color: #e3b341;
+    border-bottom: 1px solid rgba(210, 153, 34, 0.3);
+}
+
+/* ================= 系统级通知大框 ================= */
+.t-sys-msg {
+    margin: 16px;
+    padding: 14px 16px;
+    border-radius: 8px;
+    font-weight: bold;
+    font-size: 1.05rem;
+    text-align: center;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+.t-success-msg { background: rgba(46, 160, 67, 0.15); color: #3fb950; border: 1px solid rgba(46, 160, 67, 0.4); }
+.t-error-msg { background: rgba(248, 81, 73, 0.15); color: #ff7b72; border: 1px solid rgba(248, 81, 73, 0.4); }
+.t-abort-msg { background: rgba(139, 148, 158, 0.15); color: #8b949e; border: 1px solid rgba(139, 148, 158, 0.4); }
+.t-warn-msg { background: rgba(210, 153, 34, 0.15); color: #e3b341; border: 1px solid rgba(210, 153, 34, 0.4); }
+
+
+/* ================= 实时目录 (TOC) ================= */
+.terminal-body {
+    scroll-behavior: smooth; /* 点击目录时平滑滚动 */
+}
+.t-toc {
+    margin: 0 16px 16px;
+    padding: 12px 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px dashed rgba(255,255,255,0.2);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.t-toc-title {
+    font-size: 0.85rem;
+    font-weight: bold;
+    color: #cbd5e1;
+}
+.t-toc-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.t-toc-btn {
+    text-decoration: none;
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 4px 10px;
+    background: rgba(0,0,0,0.3);
+    border-radius: 4px;
+    border: 1px solid transparent;
+    transition: all 0.2s;
+}
+.t-toc-btn:hover {
+    background: rgba(255,255,255,0.1);
+    border-color: currentColor; /* 边框变成当前字体颜色 */
+}
+
+
+/* ================= 时间徽章与排版美化 ================= */
+
+/* 时间标签胶囊样式 */
+.t-time {
+    display: inline-block;
+    padding: 0 6px;
+    margin-right: 4px;
+    background: rgba(148, 163, 184, 0.15); /* 柔和的灰蓝色背景 */
+    color: #94a3b8;
+    border-radius: 4px;
+    font-size: 0.82rem;
+    font-family: 'JetBrains Mono', Consolas, Monaco, monospace;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    vertical-align: baseline;
+}
+
+/* 匹配到错误行的时，时间徽章跟着变红，保持视觉统一 */
+.t-line-error .t-time, 
+.t-line-error-soft .t-time {
+    background: rgba(248, 113, 113, 0.15);
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.2);
+}
+
+/* 脚本代码专属字体，看起来更像在终端里敲代码 */
+.t-code-font {
+    font-family: 'JetBrains Mono', Consolas, Monaco, monospace;
+    color: #a5d6ff; /* 略微带点蓝的代码颜色 */
+    line-height: 1.5;
+}
+.t-panel-cmd .t-panel-body {
+    background: rgba(13, 17, 23, 0.8); /* 稍微深一点的背景区分代码块 */
+}

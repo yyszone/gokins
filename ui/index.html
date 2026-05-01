@@ -11,6 +11,7 @@
     <link rel="icon" type="image/png" href="/assets/gokins.png">
 
     <script src="/assets/auth.js"></script>
+    <script src="/assets/log-parser.js"></script>
 </head>
 
 <body class="app-shell">
@@ -383,54 +384,11 @@
                 };
             },
 
-            computed: {
+            computed: {                   
 
-                // 新增：解析终端日志，处理 ANSI 颜色代码和关键字高亮
-                   
                 parsedLogContent() {
-                    if (!this.logContent) return 'waiting for output...';
-                    
-                    // 1. 防 XSS，将尖括号转义
-                    let text = this.logContent.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-                    
-                    // 2. 解析 ANSI 控制码转为 span 颜色 (解决乱码问题)
-                    const ansiRegex = /\x1B\[(\d+)(;\d+)*m/g;
-                    let openSpans = 0;
-                    
-                    text = text.replace(ansiRegex, (match, p1) => {
-                        const code = parseInt(p1);
-                        // 0 恢复默认
-                        if (code === 0 || code === 39) {
-                            let closeTags = '</span>'.repeat(openSpans);
-                            openSpans = 0;
-                            return closeTags;
-                        }
-                        
-                        let color = '';
-                        if (code === 31 || code === 91) color = '#ff5f57'; // 红色(报错)
-                        else if (code === 32 || code === 92) color = '#28c840'; // 绿色(成功)
-                        else if (code === 33 || code === 93) color = '#febc2e'; // 黄色(警告)
-                        else if (code === 34 || code === 94) color = '#3b82f6'; // 蓝色
-                        else if (code === 35 || code === 95) color = '#d946ef'; // 紫色
-                        else if (code === 36 || code === 96) color = '#2dd4bf'; // 青色
-                        else if (code === 90) color = '#94a3b8'; // 灰色
-                        
-                        if (color) {
-                            openSpans++;
-                            return `<span style="color: ${color}">`;
-                        }
-                        return ''; // 忽略其它非颜色排版码
-                    });
-                    
-                    // 3. 关键字兜底高亮（针对没有颜色代码但出现 Error/Exception 的情况）
-                    text = text.replace(/(❌|Error|Exception|Failed|Traceback|失败)/gi, '<span style="color: #ff5f57; font-weight: bold;">$1</span>');
-                    text = text.replace(/(✅|SUCCESS|PASSED|成功)/g, '<span style="color: #28c840; font-weight: bold;">$1</span>');
-                    text = text.replace(/(Warning|SyntaxWarning|提示)/gi, '<span style="color: #febc2e;">$1</span>');
-
-                    // 闭合可能遗漏的标签
-                    return text + '</span>'.repeat(openSpans);
+                    return LogParser.parse(this.logContent);
                 },
-
                 activeRun() {
                     return this.jobDetail?.history.find(r => r.build_id === this.activeLogId) || null;
                 },
@@ -563,6 +521,7 @@
 
                 // 导航控制
                 goHome() {
+                    document.title = 'Gokins - Butterfly'; // 默认标题
                     this.currentView = 'list';
                     this.activeJobName = '';
                     this.jobDetail = null;
@@ -575,6 +534,7 @@
 
                 async goToDetail(name) {
                     this.activeJobName = name;
+                    document.title = `${name}_Gokins`;    // ★ 新增：修改浏览器标题
                     this.currentView = 'detail';
                     this.showRunPanel = false;
                     this.historyPage = 1;
