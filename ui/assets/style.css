@@ -1165,3 +1165,46 @@ footer {
 .t-panel-summary .t-panel-head { background: rgba(248, 81, 73, 0.2); color: #ff7b72; }
 .t-panel-deploy { border-color: rgba(245, 158, 11, 0.4); }
 .t-panel-deploy .t-panel-head { background: rgba(245, 158, 11, 0.15); color: #f59e0b; }
+
+
+
+
+/* DAG 泳道网格容器 */
+.t-dag-grid {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0d1117;
+}
+
+/* 单条泳道 */
+.t-dag-lane {
+  min-width: 0;          /* grid 子项防溢出 */
+  border-right: 1px solid #21262d;
+}
+.t-dag-lane:last-child { border-right: none; }
+
+.t-dag-lane-header {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  border-bottom: 2px solid;      /* 颜色由 inline style 给 */
+  background: #161b22;
+  letter-spacing: .5px;
+}
+
+.t-dag-lane-body {
+  padding: 2px 0;
+  overflow-x: auto;
+}
+
+.t-dag-lane-body .t-line {
+  padding: 1px 8px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
