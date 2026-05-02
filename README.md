@@ -445,9 +445,19 @@ chmod +x  /mnt/nas/share/backup/gokins/gokins
 cp /mnt/nas/share/backup/gokins/gokins ~/gokins-app/
 systemctl start gokins
 
+<!-- 流程触发 -->
+systemd-run --unit=gokins-updater /bin/bash -c "
+  sleep 5; 
+  systemctl stop gokins; 
+  cp -f /mnt/nas/share/backup/gokins/gokins /home/yys/gokins-app/gokins; 
+  chmod +x /home/yys/gokins-app/gokins; 
+  systemctl start gokins
+"
 <!-- 构建版本 -->
+
 go build \
   -ldflags "-X gokins/version.BuildDate=$(date +%Y%m%d) \
             -X gokins/version.CommitCount=$(git rev-list --count HEAD) \
             -X 'gokins/version.GitMessage=$(git log -1 --pretty=%s)'" \
   -o gokins
+
