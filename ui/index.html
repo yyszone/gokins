@@ -166,6 +166,7 @@
                             <button v-else @click="stopJob" class="bf-btn bf-btn-danger">🛑 中断构建</button>
                             <button @click="openEditModal(jobDetail.job)" class="bf-btn bf-btn-ghost">⚙ 编辑</button>
                             <button @click="togglePause" class="bf-btn bf-btn-ghost">{{ jobDetail.job.paused ? '▶ 恢复定时' : '⏸ 暂停定时' }}</button>
+                            <button @click="deleteJob" class="bf-btn bf-btn-danger">🗑 删除任务</button>
                         </div>
 
                         <div v-if="showRunPanel" class="run-panel">
@@ -454,6 +455,22 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                async deleteJob() {
+                    // 增加二次防误触确认提示
+                    if (!confirm(`⚠️ 危险操作：确定要彻底删除任务 [ ${this.activeJobName} ] 吗？\n\n注意：此操作将清除所有配置、构建历史以及相关的本地日志文件，且不可恢复！`)) {
+                        return;
+                    }
+
+                    try {
+                        await Auth.fetch(`/api/job/delete?name=${encodeURIComponent(this.activeJobName)}`);
+                        
+                        // 删除成功后，回到首页列表
+                        this.goHome(); 
+                    } catch (e) {
+                        alert('❌ 删除失败: ' + e.message);
+                    }
+                },
+                
                  toggleFullLog() {
                     this.isFullLog = !this.isFullLog;
                     this.refreshLog(false); // 切换后立刻刷新当前日志

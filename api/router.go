@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sort"
 	"gokins/version"
+	"os"
 )
 
 func RegisterRoutes(mux *http.ServeMux) {
@@ -58,6 +59,27 @@ func handleBuildRename(w http.ResponseWriter, r *http.Request) {
     w.WriteHeader(http.StatusOK)
 }
 
+func handleDeleteJob(w http.ResponseWriter, r *http.Request) {
+	jobName := r.URL.Query().Get("name")
+	if jobName == "" {
+		http.Error(w, "missing name", http.StatusBadRequest)
+		return
+	}
+
+	// 1. 如果任务正在运行，先强制中断进程
+	runner.Stop(jobName)
+
+	// 2. 清理内存并在 jobs.json 和 history.json 中剔除该任务
+	store.DeleteJob(jobName)
+
+	// 3. 连根拔起：彻底删除物理日志文件夹 (包含下面所有 txt/log 碎片)
+	os.RemoveAll("logs/" + jobName)
+
+	// 4. 重载 Cron 调度器，移除该任务相关的定时器
+	scheduler.Reload()
+
+	w.WriteHeader(http.StatusOK)
+}
 func handleExport(w http.ResponseWriter, r *http.Request) {
 	jobs := store.GetJobs()
 	w.Header().Set("Content-Disposition", "attachment; filename=gokins_jobs.json")
@@ -190,8 +212,3 @@ func handleSaveJob(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func handleDeleteJob(w http.ResponseWriter, r *http.Request) {
-	store.DeleteJob(r.URL.Query().Get("name"))
-	scheduler.Reload()
-	w.WriteHeader(http.StatusOK)
-}
