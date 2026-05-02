@@ -494,3 +494,14 @@
         font-size: 0.86rem;
     }
 }
+
+/* 如果任务将在 5 分钟内运行，倒计时变橙色闪烁 */
+.next-run-urgent {
+    color: #f97316 !important;
+    animation: soft-blink 2s infinite;
+}
+
+@keyframes soft-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+}

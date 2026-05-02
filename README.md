@@ -452,7 +452,7 @@ systemctl start gokins
 systemd-run --unit=gokins-updater /bin/bash -c "
   sleep 5; 
   systemctl stop gokins; 
-  cp -f /mnt/nas/share/backup/gokins/gokins /home/yys/gokins-app/gokins; 
+  cp -f /mnt/nas/share/backup/gokins/gokins /root/gokins-app/gokins; 
   chmod +x /home/yys/gokins-app/gokins; 
   systemctl start gokins
 "

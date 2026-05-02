@@ -13,6 +13,7 @@ import (
 	"os"
 	"github.com/robfig/cron/v3"
 	"time"
+	"strings"
 )
 
 func RegisterRoutes(mux *http.ServeMux) {
@@ -105,7 +106,7 @@ type JobListView struct {
 func handleGetJobs(w http.ResponseWriter, r *http.Request) {
 	jobs := store.GetJobs()
 	var view []JobListView
-	cronParser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+	cronParser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
 	for _, j := range jobs {
 		history := store.GetHistory(j.JobName)
@@ -134,11 +135,32 @@ func handleGetJobs(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// 计算下次运行倒计时（仅当有Cron且未暂停）
+		// 【优化：多行 Cron 处理与 H 字符替换】
 		if !j.Paused && len(j.BuildPeriodically) > 0 {
-			sched, err := cronParser.Parse(j.BuildPeriodically[0])
-			if err == nil {
-				item.NextRun = sched.Next(time.Now()).Unix()
+			var earliestNext int64 = 0
+			now := time.Now()
+
+			for _, cronLine := range j.BuildPeriodically {
+				// 支持单行内包含换行符的情况
+				lines := strings.Split(cronLine, "\n")
+				for _, line := range lines {
+					p := strings.TrimSpace(line)
+					if p == "" { continue }
+					
+					// 必须兼容 Jenkins 的 H 语法
+					p = strings.ReplaceAll(p, "H", "*")
+
+					sched, err := cronParser.Parse(p)
+					if err == nil {
+						next := sched.Next(now).Unix()
+						// 记录所有定时任务中最先触发的那个时间
+						if earliestNext == 0 || next < earliestNext {
+							earliestNext = next
+						}
+					}
+				}
 			}
+			item.NextRun = earliestNext
 		}
 
 		view = append(view, item)
