@@ -276,7 +276,7 @@
                 </div>
 
                 <div class="modal-body">
-                    <input v-model="editForm.job_name" :disabled="isEditing" placeholder="任务名称 *" class="bf-input">
+                    <input v-model="editForm.job_name" placeholder="任务名称 *" class="bf-input">
                     <input v-model="editForm.job_description" placeholder="任务描述" class="bf-input">
                     <!-- 参数配置模块 -->
                     <div class="editor-block">
@@ -550,7 +550,14 @@
                     try {
                         let url = this.currentView === 'list' ? '/api/jobs' : `/api/job/detail?name=${encodeURIComponent(this.activeJobName)}`;
                         const res = await Auth.fetch(url);
-
+                        
+                        // 👇 【新增】如果后端返回 404 (任务被删/改名)，直接退回首页，不要解析 JSON
+                        if (!res.ok) {
+                            if (res.status === 404 && this.currentView === 'detail') {
+                                this.goHome();
+                            }
+                            return; 
+                        }
                         // --- 建议放到这里，不管哪个页面都能校准 ---
                         const serverDateStr = res.headers.get('Date');
                         if (serverDateStr) {
@@ -700,6 +707,7 @@
                         }));
 
                         this.editForm = {
+                            old_job_name: job.job_name,
                             job_name: job.job_name,
                             job_description: job.job_description,
                             build_periodically: (job.build_periodically || []).join('\n'),
@@ -712,7 +720,9 @@
                         };
                     } else {
                         this.isEditing = false;
+                        
                         this.editForm = {
+                            old_job_name: '',
                             job_name: '', job_description: '', build_periodically: '',
                             execute_shell: '', parameters: [], dag_tasks: []
                         };
@@ -743,6 +753,7 @@
                     }));
 
                     const payload = {
+                        old_job_name: this.editForm.old_job_name, // ★ 关键：发送旧名字给后端
                         job_name: this.editForm.job_name,
                         job_description: this.editForm.job_description,
                         build_periodically: this.editForm.build_periodically.split('\n').filter(s => s.trim()),
@@ -751,11 +762,23 @@
                         dag_tasks: dagTasks  // ✅ 用转换后的
                     };
 
-                    await Auth.fetch('/api/job/save', {
+                    const res = await Auth.fetch('/api/job/save', {
                         method: 'POST',
                         body: JSON.stringify(payload)
                     });
+                    if (!res.ok) {
+                        const errText = await res.text();
+                        alert('保存失败: ' + errText);
+                        return;
+                    }
+
                     this.showEditModal = false;
+                     // 如果是在详情页改了名，把当前活跃任务名更新为新名字，防止后台轮询 404
+                    if (this.currentView === 'detail' && this.editForm.old_job_name !== this.editForm.job_name) {
+                        this.activeJobName = this.editForm.job_name;
+                        document.title = `${this.activeJobName}_Gokins`; 
+                    } 
+                    
                     this.loadData();
                 },
 
@@ -768,15 +791,20 @@
                             .replace(/\bTrue\b/g, 'true')
                             .replace(/\bFalse\b/g, 'false');
                         const parsedData = (new Function("return " + cleanStr))();
-                        await Auth.fetch('/api/import', {
+                        
+                        const res = await Auth.fetch('/api/import', {
                             method: 'POST',
                             body: JSON.stringify(parsedData)
                         });
-                        alert('✅ 导入成功!');
+                        
+                        // 获取后端返回的统计结果
+                        const result = await res.json();
+                        alert(`✅ 导入完成！\n新增任务: ${result.added} 个\n跳过重名: ${result.skipped} 个`);
+                        
                         this.showImportModal = false;
                         this.goHome();
                     } catch (e) {
-                        alert('❌ 格式错误: ' + e.message);
+                        alert('❌ 导入失败: ' + e.message);
                     }
                 },
 

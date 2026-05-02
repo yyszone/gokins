@@ -190,6 +190,8 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "JSON 解析失败: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	
+	// 处理参数类型兼容
 	for i := range importedJobs {
 		for j, p := range importedJobs[i].Parameters {
 			if p.Type == "hudson.model.StringParameterDefinition" {
@@ -199,16 +201,36 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	store.SetJobs(importedJobs)
+	
+	// 调用新方法
+	added, skipped := store.ImportJobs(importedJobs)
 	scheduler.Reload()
-	w.WriteHeader(http.StatusOK)
+	
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]int{
+		"added":   added,
+		"skipped": skipped,
+	})
 }
 
 func handleSaveJob(w http.ResponseWriter, r *http.Request) {
-	var job models.Job
-	json.NewDecoder(r.Body).Decode(&job)
-	store.SaveJob(job)
+	// 定义一个带 OldJobName 的临时结构体接收前端数据
+	var payload struct {
+		models.Job
+		OldJobName string `json:"old_job_name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		http.Error(w, "数据格式错误", http.StatusBadRequest)
+		return
+	}
+
+	// 调用改名逻辑
+	err := store.SaveJobWithRename(payload.Job, payload.OldJobName)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest) // 名字冲突报错
+		return
+	}
+
 	scheduler.Reload()
 	w.WriteHeader(http.StatusOK)
 }
-

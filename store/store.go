@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"gokins/models"
 	"os"
+	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -22,6 +24,34 @@ var (
 func Init() {
 	history = make(map[string][]models.BuildRecord)
 	LoadAll()
+}
+
+
+// ImportJobs 安全导入，跳过已存在的任务，返回 新增数 和 跳过数
+func ImportJobs(imported []models.Job) (added int, skipped int) {
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	// 建立一个快速查找的 map
+	existingMap := make(map[string]bool)
+	for _, j := range jobs {
+		existingMap[j.JobName] = true
+	}
+
+	for _, newJob := range imported {
+		if existingMap[newJob.JobName] {
+			skipped++
+		} else {
+			jobs = append(jobs, newJob)
+			existingMap[newJob.JobName] = true
+			added++
+		}
+	}
+
+	if added > 0 {
+		SaveJobs()
+	}
+	return added, skipped
 }
 
 func LoadAll() {
@@ -78,21 +108,57 @@ func GetJob(name string) *models.Job {
 	return nil
 }
 
-func SaveJob(job models.Job) {
+func SaveJobWithRename(job models.Job, oldName string) error {
 	mutex.Lock()
-	found := false
-	for i, j := range jobs {
-		if j.JobName == job.JobName {
-			jobs[i] = job
-			found = true
-			break
+	defer mutex.Unlock()
+
+	// 如果涉及改名 (且新旧名字不同)
+	if oldName != "" && oldName != job.JobName {
+		// 1. 检查新名字是否已经存在，防止覆盖别人的任务
+		for _, j := range jobs {
+			if j.JobName == job.JobName {
+				return fmt.Errorf("任务名 [%s] 已被占用", job.JobName)
+			}
+		}
+
+		// 2. 修改 Jobs 数组
+		for i, j := range jobs {
+			if j.JobName == oldName {
+				jobs[i] = job
+				break
+			}
+		}
+
+		// 3. 迁移构建历史 (History)
+		if h, ok := history[oldName]; ok {
+			for i := range h {
+				h[i].JobName = job.JobName // 更新记录里的冗余字段
+			}
+			history[job.JobName] = h
+			delete(history, oldName)
+			SaveHistory()
+		}
+
+		// 4. 重命名物理日志文件夹
+		os.Rename(filepath.Join("logs", oldName), filepath.Join("logs", job.JobName))
+
+	} else {
+		// 常规保存或新建 (没有改名)
+		found := false
+		for i, j := range jobs {
+			if j.JobName == job.JobName {
+				jobs[i] = job
+				found = true
+				break
+			}
+		}
+		if !found {
+			jobs = append(jobs, job)
 		}
 	}
-	if !found {
-		jobs = append(jobs, job)
-	}
+
 	SaveJobs()
-	mutex.Unlock()
+	return nil
 }
 
 func DeleteJob(jobName string) {
