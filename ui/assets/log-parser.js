@@ -4,7 +4,7 @@ const LogParser = {
     parse(rawContent) {
         if (!rawContent) return '<div class="text-gray-500 italic">waiting for output...</div>';
 
-        const DAG_PREFIX_RE = /^\[M-([A-Z])\]\s*/;
+        const DAG_PREFIX_RE = /^\[M-?([A-Z0-9]+)\]\s*/;
         const dagLaneColors = {
             'A': '#58a6ff', 'B': '#3fb950', 'C': '#bc8cff',
             'D': '#f59e0b', 'E': '#39c5cf', 'F': '#ff7b72',
@@ -76,7 +76,18 @@ const LogParser = {
 
             let dagHtml = `<div class="t-dag-grid" style="grid-template-columns: repeat(${lanes.length}, 1fr)">`;
             for (const [laneId, rows] of lanes) {
-                const color = dagLaneColors[laneId] || '#8b949e';
+                // --- 优化这里的颜色获取逻辑 ---
+                // 尝试从 ID 获取颜色，如果 ID 是 "01"，尝试取第 1 个颜色
+                const colorKeys = Object.keys(dagLaneColors);
+                const colorIndex = parseInt(laneId) - 1; // 如果 laneId 是 "01", "02"
+                
+                let color = dagLaneColors[laneId]; // 先尝试直接匹配 (如 'A')
+                if (!color && !isNaN(colorIndex)) {
+                    // 如果是数字 ID，按顺序取颜色表里的颜色
+                    color = dagLaneColors[colorKeys[colorIndex % colorKeys.length]];
+                }
+                if (!color) color = '#8b949e'; // 最终兜底灰色
+                
                 dagHtml += `<div class="t-dag-lane">
                     <div class="t-dag-lane-header" style="border-color:${color};color:${color}">🔀 Worker-${laneId}</div>
                     <div class="t-dag-lane-body">${rows.join('')}</div>
