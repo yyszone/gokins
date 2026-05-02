@@ -11,6 +11,8 @@ import (
 	"sort"
 	"gokins/version"
 	"os"
+	"github.com/robfig/cron/v3"
+	"time"
 )
 
 func RegisterRoutes(mux *http.ServeMux) {
@@ -93,34 +95,53 @@ type JobListView struct {
 	models.Job
 	IsRunning   bool   `json:"is_running"`
 	LastRun     int64  `json:"last_run"`
+	LastDuration int64    `json:"last_duration"` // 耗时（秒）
 	LastState   string `json:"last_state"`
+	NextRun      int64    `json:"next_run"`      // 下次运行时间戳
 	LastBuildID int    `json:"last_build_id"`
+	Health       []string `json:"health"`        // 最近5次状态 ["SUCCESS", "FAILED", ...]
 }
 
 func handleGetJobs(w http.ResponseWriter, r *http.Request) {
 	jobs := store.GetJobs()
 	var view []JobListView
-	for _, j := range jobs {
-		isRunning := runner.IsRunning(j.JobName)
-		history := store.GetHistory(j.JobName)
-		
-		var lastRun int64 = 0 // 修改这里：从 "从未运行" 改为数字 0
-		lastState := ""
-		lastBuildID := 0
+	cronParser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 
-		if len(history) > 0 {
-			lastRun = history[0].StartTime // 现在这里类型匹配了 (int64 = int64)
-			lastState = history[0].Status
-			lastBuildID = history[0].BuildID
+	for _, j := range jobs {
+		history := store.GetHistory(j.JobName)
+		isRunning := runner.IsRunning(j.JobName)
+		
+		item := JobListView{
+			Job: j,
+			IsRunning: isRunning,
+			Health: []string{},
 		}
 
-		view = append(view, JobListView{
-			Job:         j,
-			IsRunning:   isRunning,
-			LastRun:     lastRun,
-			LastState:   lastState,
-			LastBuildID: lastBuildID,
-		})
+		if len(history) > 0 {
+			last := history[0]
+			item.LastRun = last.StartTime
+			item.LastBuildID = last.BuildID
+			if last.Status != "RUNNING" && last.EndTime > last.StartTime {
+				item.LastDuration = last.EndTime - last.StartTime
+			}
+			
+			// 取最近5次状态（健康预览）
+			limit := 5
+			if len(history) < 5 { limit = len(history) }
+			for i := 0; i < limit; i++ {
+				item.Health = append(item.Health, history[i].Status)
+			}
+		}
+
+		// 计算下次运行倒计时（仅当有Cron且未暂停）
+		if !j.Paused && len(j.BuildPeriodically) > 0 {
+			sched, err := cronParser.Parse(j.BuildPeriodically[0])
+			if err == nil {
+				item.NextRun = sched.Next(time.Now()).Unix()
+			}
+		}
+
+		view = append(view, item)
 	}
 	
 	// ★ 按最近运行时间降序排列（从未运行的排最后）
