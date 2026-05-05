@@ -106,6 +106,7 @@ func Execute(job models.Job, params map[string]string) {
 			delete(cancelFunc, job.JobName)
 			delete(runningCmds, job.JobName)
 			mutex.Unlock()
+			cancel()
 		}()
 
 		// ── 公共环境变量构造 ──────────────────────────────────────────
@@ -167,6 +168,17 @@ func Execute(job models.Job, params map[string]string) {
 					safeLog.WriteLine(task.Name, fmt.Sprintf("❌ 启动失败: %v", err))
 					return err
 				}
+				go func(p *os.Process) {
+					<-ctx.Done() // 阻塞等待中断信号
+					if p != nil {
+						if runtime.GOOS == "windows" {
+							exec.Command("taskkill", "/T", "/F", "/PID", fmt.Sprint(p.Pid)).Run()
+						} else {
+							// 注意 p.Pid 前面的负号！这代表杀死整个进程组(Process Group)
+							syscall.Kill(-p.Pid, syscall.SIGKILL)
+						}
+					}
+				}(cmd.Process)
 
 				// 流式读取子任务输出，带任务名前缀写入日志
 				streamWithPrefix := func(r io.Reader) {
@@ -238,6 +250,17 @@ func Execute(job models.Job, params map[string]string) {
 				store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix())
 				return
 			}
+			// 【关键修复3】普通 Shell 模式的进程组强杀逻辑
+			go func(p *os.Process) {
+				<-ctx.Done()
+				if p != nil {
+					if runtime.GOOS == "windows" {
+						exec.Command("taskkill", "/T", "/F", "/PID", fmt.Sprint(p.Pid)).Run()
+					} else {
+						syscall.Kill(-p.Pid, syscall.SIGKILL) // 负号强杀进程树
+					}
+				}
+			}(cmd.Process)
 
 			var wg sync.WaitGroup
 			wg.Add(2)
@@ -282,20 +305,12 @@ func Execute(job models.Job, params map[string]string) {
 func Stop(jobName string) {
 	mutex.Lock()
 	cancel, hasCancel := cancelFunc[jobName]
-	cmd, hasCmd := runningCmds[jobName]
 	mutex.Unlock()
 
+	// 只要调用 cancel()，所有的子任务守护协程都会瞬间收到 <-ctx.Done()
+	// 从而触发 syscall.Kill(-pid, SIGKILL) 瞬间拔网线
 	if hasCancel {
 		cancel()
-	}
-
-	if hasCmd && cmd.Process != nil {
-		pgid := cmd.Process.Pid
-		syscall.Kill(-pgid, syscall.SIGTERM)
-		go func() {
-			time.Sleep(3 * time.Second)
-			syscall.Kill(-pgid, syscall.SIGKILL)
-		}()
 	}
 }
 

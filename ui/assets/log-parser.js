@@ -195,7 +195,7 @@ const LogParser = {
             if (pureText.includes('=== ❌')) {
                 closeBlock(); html += `<div class="t-sys-msg t-error-msg">${pureText.replace(/=/g, '').trim()}</div>`; continue;
             }
-            if (pureText.includes('=== 🛑')) {
+            if (pureText.includes('🛑 任务被手动中断'))  {
                 closeBlock(); html += `<div class="t-sys-msg t-abort-msg">🛑 任务被手动终止 (ABORTED)</div>`; continue;
             }
             if (pureText.includes('=== ⚠️')) {
