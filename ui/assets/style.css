@@ -121,6 +121,10 @@ body {
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+     /* 👇 加入以下 3 行关键代码修复滚动白屏 BUG */
+    transform: translateZ(0); 
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
 }
 
 .bf-card:hover {
