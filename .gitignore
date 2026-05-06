@@ -1,26 +1,37 @@
-# 二进制执行文件
+# === 1. 编译后的二进制文件 ===
 gokins
 gokins.exe
-
-# 运行时生成的数据文件
-history.json
-jobs.json
-
-# 日志
-logs/
-*.log
-
-# Go 编译缓存
+# 兼容不同系统的编译产物
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
-testdata/
 
-# 临时文件
+# === 2. 运行时的持久化数据 (非常重要) ===
+# 这些文件包含你的本地任务配置、账号和历史记录，不应提交
+history.json
+jobs.json
+notify_channels.json
+notify_rules.json
+settings.json
+
+# === 3. 日志文件与目录 ===
+# 任务运行产生的日志
+logs/
+# 系统自身的运行日志
+*.log
+gokins_sys.log
+
+# === 4. Go 语言相关 ===
+# 编译缓存或测试生成数据
+testdata/
+# 如果你使用 vendor 模式可以取消注释，否则通常不需要提交
+# vendor/
+
+# === 5. 个人开发环境与临时文件 ===
+.vscode/
+.idea/
 .DS_Store
-.idea
-.vscode
 *.swp
 *.swo
