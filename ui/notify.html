@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gokins - 通知设置</title>
+    <link rel="stylesheet" href="/assets/style.css">
+    <link rel="icon" type="image/png" href="/assets/gokins.png">
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/assets/auth.js"></script>
+    <style>
+        body { overflow: auto; background-attachment: scroll; }
+        .notify-root { max-width: 900px; margin: 0 auto; padding: 24px 20px 80px; }
+
+        .s-section {
+            background: var(--card);
+            border: 1px solid rgba(255,255,255,0.58);
+            border-radius: 20px;
+            box-shadow: var(--shadow-md);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+        .s-section-head {
+            padding: 16px 20px;
+            font-weight: 800;
+            font-size: 1rem;
+            color: #0f172a;
+            border-bottom: 1px solid var(--line);
+            background: rgba(255,255,255,0.35);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .s-section-head-right { margin-left: auto; }
+
+        /* 渠道列表行 */
+        .channel-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--line);
+            transition: background .15s;
+        }
+        .channel-item:last-child { border-bottom: none; }
+        .channel-item:hover { background: rgba(255,255,255,0.5); }
+
+        .channel-icon {
+            width: 38px; height: 38px;
+            border-radius: 11px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 1.15rem; flex-shrink: 0;
+        }
+        .ci-dingtalk { background: rgba(255,108,0,.12); }
+        .ci-email    { background: rgba(59,130,246,.12); }
+        .ci-wecom    { background: rgba(9,187,7,.12); }
+        .ci-webhook  { background: rgba(139,92,246,.12); }
+
+        .channel-info { flex: 1; min-width: 0; }
+        .channel-name { font-size: .92rem; font-weight: 700; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .channel-meta { font-size: .72rem; color: #94a3b8; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        .badge-on  { font-size:.68rem; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(16,185,129,.1); color:#059669; border:1px solid rgba(16,185,129,.2); white-space:nowrap; }
+        .badge-off { font-size:.68rem; font-weight:700; padding:2px 8px; border-radius:999px; background:rgba(148,163,184,.1); color:#94a3b8; border:1px solid rgba(148,163,184,.2); white-space:nowrap; }
+
+        /* 任务规则行 */
+        .rule-item {
+            display: flex; align-items: center; gap: 12px;
+            padding: 12px 20px;
+            border-bottom: 1px solid var(--line);
+            transition: background .15s;
+        }
+        .rule-item:last-child { border-bottom: none; }
+        .rule-item:hover { background: rgba(255,255,255,0.4); }
+        .rule-job-name { flex: 1; font-weight: 700; font-size: .9rem; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .rule-tags { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; max-width: 280px; }
+        .rule-tag { font-size:.66rem; font-weight:600; padding:2px 7px; border-radius:999px; background:rgba(59,130,246,.1); color:#3b82f6; border:1px solid rgba(59,130,246,.2); white-space:nowrap; }
+
+        /* 底部操作栏 */
+        .s-save-bar {
+            position: sticky; bottom: 0;
+            background: rgba(255,255,255,0.88);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border-top: 1px solid var(--line);
+            padding: 14px 20px;
+            display: flex; justify-content: flex-end; align-items: center; gap: 10px;
+            z-index: 20;
+        }
+
+        /* ── Modal ── */
+        .modal-mask {
+            position: fixed; inset: 0;
+            background: rgba(15,23,42,.44);
+            backdrop-filter: blur(6px);
+            display: flex; align-items: center; justify-content: center;
+            z-index: 1000; padding: 16px;
+        }
+        .modal-card {
+            background: white; border-radius: 20px;
+            width: 100%; max-width: 540px; max-height: 90svh;
+            display: flex; flex-direction: column;
+            box-shadow: 0 24px 64px rgba(0,0,0,.18);
+        }
+        .modal-head {
+            padding: 18px 20px 14px;
+            font-weight: 800; font-size: 1.05rem; color: #0f172a;
+            border-bottom: 1px solid #e2e8f0;
+            display: flex; align-items: center; justify-content: space-between;
+            flex-shrink: 0;
+        }
+        .modal-close { font-size: 22px; line-height: 1; cursor: pointer; color: #94a3b8; transition: color .15s; }
+        .modal-close:hover { color: #1e293b; }
+        .modal-body { padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; flex: 1; }
+        .modal-footer { padding: 14px 20px; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
+
+        /* 表单 */
+        .form-row { display: flex; flex-direction: column; gap: 5px; }
+        .form-label { font-size: .82rem; font-weight: 700; color: #475569; }
+        .form-hint { font-size: .72rem; color: #94a3b8; }
+
+        /* 渠道类型卡片 */
+        .type-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px; }
+        .type-card {
+            border: 2px solid #e2e8f0; border-radius: 12px; padding: 10px 12px;
+            cursor: pointer; transition: border-color .15s, background .15s;
+            display: flex; align-items: center; gap: 8px;
+        }
+        .type-card:hover { border-color: #94a3b8; background: #f8fafc; }
+        .type-card.active { border-color: #3b82f6; background: rgba(59,130,246,.06); }
+        .type-card-label { font-size: .82rem; font-weight: 700; color: #1e293b; }
+
+        /* 事件勾选 */
+        .event-list { display: flex; flex-direction: column; gap: 4px; }
+        .event-item {
+            display: flex; align-items: center; gap: 8px;
+            padding: 7px 10px; border-radius: 10px; cursor: pointer;
+            transition: background .12s;
+        }
+        .event-item:hover { background: #f1f5f9; }
+        .event-item input[type=checkbox] { width:15px; height:15px; accent-color:#3b82f6; cursor:pointer; flex-shrink:0; }
+        .event-item label { font-size: .85rem; color: #334155; cursor: pointer; user-select: none; }
+
+        /* 渠道多选 */
+        .ch-picker { display: flex; flex-direction: column; gap: 6px; }
+        .ch-pick-item {
+            display: flex; align-items: center; gap: 10px;
+            padding: 9px 12px; border-radius: 12px; cursor: pointer;
+            border: 1.5px solid #e2e8f0;
+            transition: border-color .15s, background .15s;
+        }
+        .ch-pick-item:hover { border-color: #94a3b8; background: #f8fafc; }
+        .ch-pick-item.selected { border-color: #3b82f6; background: rgba(59,130,246,.06); }
+        .ch-pick-name { font-size: .85rem; font-weight: 600; color: #1e293b; }
+        .ch-pick-type { font-size: .72rem; color: #94a3b8; margin-left: auto; }
+
+        /* Toggle */
+        .toggle-wrap { display: flex; align-items: center; gap: 10px; }
+        .toggle { position:relative; width:44px; height:24px; background:#cbd5e1; border-radius:999px; cursor:pointer; transition:background .2s; flex-shrink:0; }
+        .toggle.on { background:#3b82f6; }
+        .toggle::after { content:''; position:absolute; top:3px; left:3px; width:18px; height:18px; background:white; border-radius:50%; transition:transform .2s; box-shadow:0 1px 4px rgba(0,0,0,.18); }
+        .toggle.on::after { transform:translateX(20px); }
+
+        /* 测试反馈 */
+        .test-ok  { font-size:.8rem; padding:7px 12px; border-radius:9px; background:rgba(16,185,129,.1); color:#059669; }
+        .test-err { font-size:.8rem; padding:7px 12px; border-radius:9px; background:rgba(239,68,68,.1); color:#dc2626; word-break:break-all; }
+
+        /* Toast */
+        .toast {
+            position:fixed; bottom:80px; left:50%; transform:translateX(-50%);
+            background:#0f172a; color:white; padding:10px 20px;
+            border-radius:12px; font-size:.9rem; font-weight:700;
+            z-index:9999; pointer-events:none; opacity:0; transition:opacity .25s;
+        }
+        .toast.show { opacity:1; }
+
+        .empty-hint { text-align:center; padding:32px; color:#94a3b8; font-size:.9rem; }
+
+        @media (max-width:600px) {
+            .notify-root { padding:12px 10px 80px; }
+            .channel-item, .rule-item { padding:12px 14px; flex-wrap:wrap; }
+            .type-grid { grid-template-columns:1fr 1fr; }
+            .rule-tags { max-width:100%; }
+        }
+    </style>
+</head>
+<body>
+<div id="app" class="app-shell">
+<div class="app-root">
+
+    <!-- Header -->
+    <header class="bf-header">
+        <div class="flex items-center gap-4">
+            <div class="brand" @click="goHome" style="cursor:pointer">
+                <span class="brand-emoji">🦋</span>
+                <span>Gokins</span>
+            </div>
+            <div class="breadcrumb">
+                <span class="mx-2">/</span>
+                <span>🔔 通知设置</span>
+            </div>
+        </div>
+        <div class="flex items-center gap-2">
+            <div class="h-8 w-px bg-gray-200 mx-2"></div>
+            <span class="text-sm font-bold text-gray-500">{{ currentUser }}</span>
+            <button @click="logout" class="bf-btn bf-btn-ghost text-red-500 border-red-100">退出</button>
+        </div>
+    </header>
+
+    <main class="app-main" style="overflow:auto">
+        <div class="notify-root" v-if="loaded">
+
+            <!-- ══ 通知渠道 ══════════════════════════════════════════ -->
+            <div class="s-section">
+                <div class="s-section-head">
+                    <span>📡 通知渠道</span>
+                    <span style="font-size:.78rem;color:#94a3b8;font-weight:500">配置钉钉、邮件、企业微信等</span>
+                    <div class="s-section-head-right">
+                        <button @click="openChannelModal(null)" class="bf-btn bf-btn-primary" style="font-size:.82rem;padding:6px 14px">
+                            ＋ 添加渠道
+                        </button>
+                    </div>
+                </div>
+
+                <div class="empty-hint" v-if="channels.length === 0">
+                    还没有通知渠道，点击「添加渠道」开始配置
+                </div>
+
+                <div v-for="ch in channels" :key="ch.id" class="channel-item">
+                    <div class="channel-icon" :class="'ci-' + ch.type">{{ typeIcon(ch.type) }}</div>
+                    <div class="channel-info">
+                        <div class="channel-name">{{ ch.name }}</div>
+                        <div class="channel-meta">{{ typeLabel(ch.type) }} · {{ channelMeta(ch) }}</div>
+                    </div>
+                    <span :class="ch.enabled ? 'badge-on' : 'badge-off'">{{ ch.enabled ? '已启用' : '已停用' }}</span>
+                    <div class="flex gap-2" style="flex-shrink:0">
+                        <button @click="doTestChannel(ch)" class="bf-btn bf-btn-ghost" style="font-size:.76rem;padding:5px 10px" :disabled="testingId === ch.id">
+                            {{ testingId === ch.id ? '发送中…' : '🧪 测试' }}
+                        </button>
+                        <button @click="openChannelModal(ch)" class="bf-btn bf-btn-ghost" style="font-size:.76rem;padding:5px 10px">编辑</button>
+                        <button @click="deleteChannel(ch)" class="bf-btn bf-btn-ghost text-red-400" style="font-size:.76rem;padding:5px 10px">删除</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ══ 各任务通知规则 ════════════════════════════════════ -->
+            <div class="s-section">
+                <div class="s-section-head">
+                    <span>📋 各任务通知规则</span>
+                    <span style="font-size:.78rem;color:#94a3b8;font-weight:500">为每个任务单独配置触发条件</span>
+                </div>
+
+                <div class="empty-hint" v-if="jobs.length === 0">暂无任务</div>
+
+                <div v-for="job in jobs" :key="job.job_name" class="rule-item">
+                    <div class="channel-icon" style="background:rgba(99,102,241,.1);font-size:.9rem;flex-shrink:0">⚙️</div>
+                    <div class="rule-job-name">{{ job.job_name }}</div>
+                    <div class="rule-tags" v-if="getRuleEvents(job.job_name).length">
+                        <span v-for="e in getRuleEvents(job.job_name)" :key="e" class="rule-tag">{{ eventShort(e) }}</span>
+                    </div>
+                    <span v-else style="font-size:.76rem;color:#cbd5e1;flex-shrink:0">未配置</span>
+                    <button @click="openRuleModal(job.job_name)" class="bf-btn bf-btn-ghost" style="font-size:.76rem;padding:5px 12px;flex-shrink:0">配置</button>
+                </div>
+            </div>
+
+        </div>
+        <div v-else style="text-align:center;padding:80px;color:#94a3b8">加载中…</div>
+    </main>
+
+    <!-- 底部栏 -->
+    <div class="s-save-bar">
+        <button @click="goSettings" class="bf-btn bf-btn-ghost">⚙ 系统设置</button>
+        <button @click="goHome" class="bf-btn bf-btn-ghost">返回首页</button>
+    </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" :class="{ show: toastVisible }">{{ toastMsg }}</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     渠道编辑 Modal
+══════════════════════════════════════════════════════════ -->
+<div class="modal-mask" v-if="showChannelModal" @click.self="showChannelModal=false">
+    <div class="modal-card">
+        <div class="modal-head">
+            <span>{{ editCh.id ? '编辑渠道' : '添加渠道' }}</span>
+            <span class="modal-close" @click="showChannelModal=false">×</span>
+        </div>
+        <div class="modal-body">
+
+            <!-- 名称 -->
+            <div class="form-row">
+                <label class="form-label">渠道名称 *</label>
+                <input v-model="editCh.name" class="bf-input" placeholder="如：研发群钉钉、运维告警邮件">
+            </div>
+
+            <!-- 类型选择 -->
+            <div class="form-row">
+                <label class="form-label">渠道类型 *</label>
+                <div class="type-grid">
+                    <div v-for="t in channelTypes" :key="t.value"
+                         class="type-card" :class="{ active: editCh.type === t.value }"
+                         @click="selectType(t.value)">
+                        <span>{{ typeIcon(t.value) }}</span>
+                        <span class="type-card-label">{{ t.label }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 钉钉 -->
+            <template v-if="editCh.type === 'dingtalk'">
+                <div class="form-row">
+                    <label class="form-label">Webhook URL *</label>
+                    <input v-model="cfg.webhook" class="bf-input" placeholder="https://oapi.dingtalk.com/robot/send?access_token=...">
+                </div>
+                <div class="form-row">
+                    <label class="form-label">加签密钥（可选）</label>
+                    <input v-model="cfg.secret" class="bf-input" placeholder="SECxxx…（安全设置中的加签密钥）">
+                    <span class="form-hint">仅在钉钉机器人开启「加签」时填写</span>
+                </div>
+            </template>
+
+            <!-- 邮件 -->
+            <template v-if="editCh.type === 'email'">
+                <div style="display:grid;grid-template-columns:1fr 80px;gap:10px">
+                    <div class="form-row">
+                        <label class="form-label">SMTP 服务器 *</label>
+                        <input v-model="cfg.host" class="bf-input" placeholder="smtp.qq.com">
+                    </div>
+                    <div class="form-row">
+                        <label class="form-label">端口 *</label>
+                        <input v-model="cfg.port" class="bf-input" placeholder="465">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <label class="form-label">发件邮箱 *</label>
+                    <input v-model="cfg.user" class="bf-input" placeholder="xxx@qq.com">
+                </div>
+                <div class="form-row">
+                    <label class="form-label">授权码 / 密码 *</label>
+                    <input v-model="cfg.pass" type="password" class="bf-input" placeholder="QQ邮箱请用授权码，非登录密码">
+                </div>
+                <div class="form-row">
+                    <label class="form-label">收件人 *</label>
+                    <input v-model="cfg.to" class="bf-input" placeholder="a@qq.com,b@163.com（多个逗号分隔）">
+                </div>
+                <div class="form-row">
+                    <label class="form-label">发件人昵称（可选）</label>
+                    <input v-model="cfg.from_name" class="bf-input" placeholder="Gokins CI">
+                </div>
+            </template>
+
+            <!-- 企业微信 -->
+            <template v-if="editCh.type === 'wecom'">
+                <div class="form-row">
+                    <label class="form-label">Webhook URL *</label>
+                    <input v-model="cfg.webhook" class="bf-input" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...">
+                    <span class="form-hint">企业微信群 → 添加机器人 → 复制 Webhook 地址</span>
+                </div>
+            </template>
+
+            <!-- 通用 Webhook -->
+            <template v-if="editCh.type === 'webhook'">
+                <div class="form-row">
+                    <label class="form-label">URL *</label>
+                    <input v-model="cfg.url" class="bf-input" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/xxx">
+                </div>
+                <div class="form-row">
+                    <label class="form-label">请求方法</label>
+                    <select v-model="cfg.method" class="bf-input">
+                        <option value="POST">POST</option>
+                        <option value="GET">GET</option>
+                    </select>
+                </div>
+                <div class="form-row">
+                    <label class="form-label">Body 模板（可选，留空=默认飞书格式）</label>
+                    <!-- 修改后 (注意 placeholder 前加了冒号，且内部字符串做了处理) -->
+                <textarea v-model="cfg.body_tpl" class="bf-textarea"
+                    :placeholder="'{&quot;text&quot;:&quot;{{' + '.Title}}\\n{{' + '.Content}}&quot;}'"
+                    style="min-height:72px;font-family:monospace;font-size:.8rem"></textarea>
+                    <span class="form-hint" v-pre>变量：{{.Title}} {{.Content}} {{.Event}} {{.JobName}} {{.BuildID}}</span>
+                </div>
+            </template>
+
+            <!-- 启用开关 -->
+            <div class="form-row">
+                <label class="form-label">状态</label>
+                <div class="toggle-wrap">
+                    <div class="toggle" :class="{ on: editCh.enabled }" @click="editCh.enabled=!editCh.enabled"></div>
+                    <span style="font-size:.85rem;color:#475569">{{ editCh.enabled ? '已启用' : '已停用' }}</span>
+                </div>
+            </div>
+
+            <!-- 测试结果 -->
+            <div v-if="testResult" :class="testResult.ok ? 'test-ok' : 'test-err'">
+                {{ testResult.ok ? '✅ 测试消息发送成功！' : '❌ ' + testResult.msg }}
+            </div>
+
+        </div>
+        <div class="modal-footer">
+            <button @click="testEditing" class="bf-btn bf-btn-ghost" style="margin-right:auto">🧪 测试发送</button>
+            <button @click="showChannelModal=false" class="bf-btn bf-btn-ghost">取消</button>
+            <button @click="saveChannel" class="bf-btn bf-btn-primary" :disabled="chSaving">
+                {{ chSaving ? '保存中…' : '💾 保存' }}
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════════════
+     任务通知规则 Modal
+══════════════════════════════════════════════════════════ -->
+<div class="modal-mask" v-if="showRuleModal" @click.self="showRuleModal=false">
+    <div class="modal-card">
+        <div class="modal-head">
+            <span>🔔 通知规则 — <b>{{ editRule.job_name }}</b></span>
+            <span class="modal-close" @click="showRuleModal=false">×</span>
+        </div>
+        <div class="modal-body">
+
+            <!-- 选渠道 -->
+            <div class="form-row">
+                <label class="form-label">1.推送到渠道（可多选）</label>
+                <div v-if="channels.length===0" style="font-size:.82rem;color:#94a3b8;padding:6px 0">
+                    请先在「通知渠道」中添加渠道
+                </div>
+                <!-- 找到 <div class="ch-picker"> 内部的内容，替换为以下代码 -->
+                <div class="ch-picker">
+                    <div v-for="ch in channels" :key="ch.id"
+                        class="ch-pick-item" 
+                        :class="{ selected: isSelected(ch.id) }"
+                        @click="toggleCh(ch.id)">
+                        
+                        <span>{{ typeIcon(ch.type) }}</span>
+                        <span class="ch-pick-name">{{ ch.name }}</span>
+                        
+                        <!-- 使用 isSelected 函数进行强类型校验 -->
+                        <span v-if="isSelected(ch.id)" style="color:#3b82f6; font-weight:bold; margin-left:10px;">[已选中]</span>
+
+                        <span class="ch-pick-type">{{ typeLabel(ch.type) }}</span>
+                        <span v-if="!ch.enabled" style="font-size:.68rem;color:#f59e0b">已停用</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 触发事件 -->
+            <div class="form-row">
+                <label class="form-label">2.触发时机（可多选）</label>
+                <div class="event-list">
+                    <div v-for="ev in allEvents" :key="ev.value" class="event-item" @click="toggleEvent(ev.value)">
+                        <input type="checkbox" :checked="editRule.events.includes(ev.value)" @click.stop="toggleEvent(ev.value)">
+                        <label>{{ ev.label }}</label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 连续失败次数 -->
+            <div class="form-row" v-if="editRule.events.includes('consecutive_fail')">
+                <label class="form-label">🔥 连续失败多少次触发</label>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <input type="number" v-model.number="editRule.consecutive_count" class="bf-input"
+                        style="width:88px;text-align:center" min="2" placeholder="3">
+                    <span style="font-size:.82rem;color:#64748b">次</span>
+                </div>
+            </div>
+
+            <!-- 长时间运行阈值 -->
+            <div class="form-row" v-if="editRule.events.includes('long_running')">
+                <label class="form-label">⚠️ 运行超过多少分钟告警</label>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <input type="number" v-model.number="editRule.long_running_minute" class="bf-input"
+                        style="width:88px;text-align:center" min="1" placeholder="30">
+                    <span style="font-size:.82rem;color:#64748b">分钟</span>
+                </div>
+            </div>
+
+            <!-- 钉钉 @ 手机号 -->
+            <div class="form-row" v-if="hasType('dingtalk')">
+                <label class="form-label">钉钉 @ 手机号（可选）</label>
+                <input v-model="editRule.at_mobiles" class="bf-input"
+                    placeholder="13800138000,13900139000（多个逗号分隔）">
+                <span class="form-hint">发送消息时 @ 指定成员</span>
+            </div>
+
+        </div>
+        <div class="modal-footer">
+            <button @click="clearRule" class="bf-btn bf-btn-ghost text-red-400" style="margin-right:auto">清除规则</button>
+            <button @click="showRuleModal=false" class="bf-btn bf-btn-ghost">取消</button>
+            <button @click="saveRule" class="bf-btn bf-btn-primary" :disabled="ruleSaving">
+                {{ ruleSaving ? '保存中…' : '💾 保存' }}
+            </button>
+        </div>
+    </div>
+</div>
+
+</div><!-- #app -->
+
+<script>
+const { createApp } = Vue;
+
+createApp({
+    data() {
+        return {
+            loaded: false,
+            currentUser: localStorage.getItem('gokins_user') || 'User',
+
+            // 渠道
+            channels: [],
+            testingId: null,
+
+            // 任务列表 + 规则缓存
+            jobs: [],
+            rulesMap: {},
+
+            // 渠道类型 & 事件列表（从后端拉）
+            channelTypes: [],
+            allEvents: [],
+
+            // Toast
+            toastVisible: false,
+            toastMsg: '',
+
+            // ── 渠道 Modal ──
+            showChannelModal: false,
+            chSaving: false,
+            testResult: null,
+            editCh: { id: 0, name: '', type: 'dingtalk', config: '{}', enabled: true },
+            cfg: {},  // 当前类型的配置对象
+
+            // ── 规则 Modal ──
+            showRuleModal: false,
+            ruleSaving: false,
+            editRule: { job_name: '', channel_ids: [], events: [], consecutive_count: 3, long_running_minute: 30, at_mobiles: '' },
+        };
+    },
+
+    async mounted() {
+        await Promise.all([this.loadMeta(), this.loadChannels(), this.loadJobs()]);
+        this.loaded = true;
+    },
+
+    methods: {
+        // 检查 ID 是否被选中（强类型校验）
+        isSelected(id) {
+            if (!this.editRule || !this.editRule.channel_ids) return false;
+            return this.editRule.channel_ids.some(item => Number(item) === Number(id));
+        },
+        // ── 加载 ──────────────────────────────────────────────────
+        async loadMeta() {
+            const res = await Auth.fetch('/api/notify/meta');
+            const d = await res.json();
+            this.channelTypes = d.channel_types || [];
+            this.allEvents    = d.events || [];
+        },
+        async loadChannels() {
+            const res = await Auth.fetch('/api/notify/channels');
+            this.channels = await res.json() || [];
+        },
+        async loadJobs() {
+            const res = await Auth.fetch('/api/jobs');
+            this.jobs = await res.json() || [];
+            await Promise.all(this.jobs.map(j => this.fetchRule(j.job_name)));
+        },
+        async fetchRule(jobName) {
+            try {
+                const res = await Auth.fetch('/api/notify/rule?job=' + encodeURIComponent(jobName));
+                this.rulesMap[jobName] = await res.json();
+            } catch(_) {}
+        },
+
+        // ── 渠道 Modal ────────────────────────────────────────────
+        openChannelModal(ch) {
+            this.testResult = null;
+            if (ch) {
+                this.editCh = { ...ch };
+                this.cfg = JSON.parse(ch.config || '{}');
+            } else {
+                this.editCh = { id: 0, name: '', type: 'dingtalk', config: '{}', enabled: true };
+                this.cfg = { webhook: '', secret: '' };
+            }
+            this.showChannelModal = true;
+        },
+        selectType(t) {
+            this.editCh.type = t;
+            this.testResult = null;
+            // 切换类型时重置 cfg
+            const defaults = {
+                dingtalk: { webhook: '', secret: '' },
+                email:    { host: 'smtp.qq.com', port: '465', user: '', pass: '', to: '', from_name: 'Gokins CI' },
+                wecom:    { webhook: '' },
+                webhook:  { url: '', method: 'POST', headers: {}, body_tpl: '' },
+            };
+            // 保留已有值（编辑时切换类型也不丢数据）
+            this.cfg = { ...(defaults[t] || {}), ...this.cfg };
+        },
+        buildConfig() {
+            return JSON.stringify(this.cfg);
+        },
+        async saveChannel() {
+            if (!this.editCh.name.trim()) { this.toast('请填写渠道名称'); return; }
+            this.chSaving = true;
+            try {
+                const payload = { ...this.editCh, config: this.buildConfig() };
+                const res = await Auth.fetch('/api/notify/channels/save', {
+                    method: 'POST', body: JSON.stringify(payload)
+                });
+                const saved = await res.json();
+                const idx = this.channels.findIndex(c => c.id === saved.id);
+                if (idx >= 0) this.channels[idx] = saved;
+                else this.channels.push(saved);
+                this.showChannelModal = false;
+                this.toast('✅ 渠道已保存');
+            } catch(e) {
+                this.toast('❌ 保存失败: ' + e.message);
+            } finally {
+                this.chSaving = false;
+            }
+        },
+        async deleteChannel(ch) {
+            if (!confirm(`确认删除渠道「${ch.name}」？`)) return;
+            await Auth.fetch('/api/notify/channels/delete?id=' + ch.id, { method: 'POST' });
+            this.channels = this.channels.filter(c => c.id !== ch.id);
+            this.toast('已删除');
+        },
+        async doTestChannel(ch) {
+            this.testingId = ch.id;
+            try {
+                const res = await Auth.fetch('/api/notify/channels/test', {
+                    method: 'POST', body: JSON.stringify(ch)
+                });
+                if (res.ok) this.toast('✅ 测试消息已发送！');
+                else this.toast('❌ ' + await res.text());
+            } catch(e) {
+                this.toast('❌ ' + e.message);
+            } finally {
+                this.testingId = null;
+            }
+        },
+        async testEditing() {
+            this.testResult = null;
+            const payload = { ...this.editCh, config: this.buildConfig() };
+            try {
+                const res = await Auth.fetch('/api/notify/channels/test', {
+                    method: 'POST', body: JSON.stringify(payload)
+                });
+                if (res.ok) this.testResult = { ok: true };
+                else        this.testResult = { ok: false, msg: await res.text() };
+            } catch(e) {
+                this.testResult = { ok: false, msg: e.message };
+            }
+        },
+
+        // ── 规则 Modal ────────────────────────────────────────────
+        openRuleModal(jobName) {
+            const r = this.rulesMap[jobName];
+            if (r) {
+                this.editRule = { 
+                    ...r, 
+                    channel_ids: Array.isArray(r.channel_ids) ? [...r.channel_ids] : [],
+                    events: Array.isArray(r.events) ? [...r.events] : []
+                };
+            } else {
+                this.editRule = { 
+                    job_name: jobName, 
+                    channel_ids: [], 
+                    events: ['failure','abort'], 
+                    consecutive_count: 3, 
+                    long_running_minute: 30, 
+                    at_mobiles: '' 
+                };
+            }
+            this.showRuleModal = true;
+        },
+        // 切换选中状态
+        toggleCh(id) {
+            const numId = Number(id); // 强制转为数字
+            if (!this.editRule.channel_ids) this.editRule.channel_ids = [];
+            
+            const index = this.editRule.channel_ids.indexOf(numId);
+            if (index > -1) {
+                // 已存在则删除
+                this.editRule.channel_ids.splice(index, 1);
+            } else {
+                // 不存在则添加
+                this.editRule.channel_ids.push(numId);
+            }
+            
+            // 【关键】强制重新赋值数组，触发 Vue 响应式更新
+            this.editRule.channel_ids = [...this.editRule.channel_ids];
+            
+            console.log("当前已选 ID:", this.editRule.channel_ids);
+        },
+
+        toggleEvent(val) {
+            const i = this.editRule.events.indexOf(val);
+            if (i >= 0) this.editRule.events.splice(i, 1);
+            else        this.editRule.events.push(val);
+        },
+        async saveRule() {
+           // 1. 强力拦截：如果没有选择渠道，提醒用户
+            if (!this.editRule.channel_ids || this.editRule.channel_ids.length === 0) {
+                if (!confirm("⚠️ 你尚未选择任何【通知渠道】，保存后将无法收到通知！是否确认保存？")) {
+                    return;
+                }
+            }
+
+            this.ruleSaving = true;
+            try {
+                // 打印最后发给后端的数据
+                console.log("正在保存规则:", JSON.stringify(this.editRule));
+                
+                await Auth.fetch('/api/notify/rule?job=' + encodeURIComponent(this.editRule.job_name), {
+                    method: 'POST', body: JSON.stringify(this.editRule)
+                });
+                this.rulesMap[this.editRule.job_name] = { ...this.editRule };
+                this.showRuleModal = false;
+                this.toast('✅ 通知规则已保存');
+            } catch(e) {
+                this.toast('❌ ' + e.message);
+            } finally {
+                this.ruleSaving = false;
+            }
+        },
+        async clearRule() {
+            if (!confirm('确认清除该任务的所有通知规则？')) return;
+            const empty = { job_name: this.editRule.job_name, channel_ids: [], events: [] };
+            await Auth.fetch('/api/notify/rule?job=' + encodeURIComponent(this.editRule.job_name), {
+                method: 'POST', body: JSON.stringify(empty)
+            });
+            this.rulesMap[this.editRule.job_name] = empty;
+            this.showRuleModal = false;
+            this.toast('已清除');
+        },
+
+        // ── 工具 ──────────────────────────────────────────────────
+        typeIcon(t) {
+            return { dingtalk:'🔔', email:'📧', wecom:'💬', webhook:'🔗' }[t] || '📡';
+        },
+        typeLabel(t) {
+            return { dingtalk:'钉钉机器人', email:'邮箱', wecom:'企业微信', webhook:'Webhook' }[t] || t;
+        },
+        channelMeta(ch) {
+            try {
+                const c = JSON.parse(ch.config || '{}');
+                if (ch.type==='dingtalk') return c.webhook ? c.webhook.slice(0,50)+'…' : '未填';
+                if (ch.type==='email')    return c.user || '未填';
+                if (ch.type==='wecom')    return c.webhook ? c.webhook.slice(0,50)+'…' : '未填';
+                if (ch.type==='webhook')  return c.url || '未填';
+            } catch(_) {}
+            return '';
+        },
+        getRuleEvents(jobName) {
+            return this.rulesMap[jobName]?.events || [];
+        },
+        eventShort(ev) {
+            return { start:'🚀开始', success:'✅成功', failure:'❌失败',
+                     abort:'⛔终止', timeout:'⏰超时', recovered:'🔄恢复',
+                     consecutive_fail:'🔥连续失败', long_running:'⚠️超时运行' }[ev] || ev;
+        },
+        hasType(t) {
+            return this.editRule.channel_ids.some(id => {
+                const ch = this.channels.find(c => c.id === id);
+                return ch && ch.type === t;
+            });
+        },
+        toast(msg) {
+            this.toastMsg = msg;
+            this.toastVisible = true;
+            setTimeout(() => { this.toastVisible = false; }, 2600);
+        },
+        goHome()     { window.location.href = '/'; },
+        goSettings() { window.location.href = '/settings'; },
+        logout()     { Auth.logout(); },
+    }
+}).mount('#app');
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "测试通知": {
+    "job_name": "测试通知",
+    "channel_ids": [
+      1
+    ],
+    "events": [
+      "failure"
+    ],
+    "consecutive_count": 0,
+    "long_running_minute": 0,
+    "at_mobiles": ""
+  }
+}

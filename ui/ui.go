@@ -6,7 +6,8 @@ import (
 	"net/http"
 )
 
-//go:embed index.html login.html settings.html assets/*
+//go:embed index.html login.html settings.html notify.html assets/*
+
 
 var UI embed.FS
 
@@ -34,4 +35,11 @@ func RegisterRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(b)
 	})
+	    // ★ 新增通知页
+    mux.HandleFunc("/notify", func(w http.ResponseWriter, r *http.Request) {
+        b, _ := UI.ReadFile("notify.html")
+        w.Header().Set("Content-Type", "text/html; charset=utf-8")
+        w.Write(b)
+    })
+
 }

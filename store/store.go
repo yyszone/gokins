@@ -141,6 +141,12 @@ func SaveJobWithRename(job models.Job, oldName string) error {
 
 		// 4. 重命名物理日志文件夹
 		os.Rename(filepath.Join("logs", oldName), filepath.Join("logs", job.JobName))
+		// 👈 插入以下代码：迁移通知规则
+		if rule := GetTaskNotifyRule(oldName); rule != nil {
+			rule.JobName = job.JobName
+			SaveTaskNotifyRule(*rule)
+			DeleteTaskNotifyRule(oldName)
+		}
 
 	} else {
 		// 常规保存或新建 (没有改名)

@@ -39,6 +39,12 @@ func RegisterRoutes(mux *http.ServeMux) {
 			"message": version.GitMessage,
 		})
 	})
+	mux.HandleFunc("/api/notify/meta",             handleNotifyMeta)             // ★
+    mux.HandleFunc("/api/notify/channels",         handleNotifyChannels)         // ★
+    mux.HandleFunc("/api/notify/channels/save",    handleNotifyChannelSave)      // ★
+    mux.HandleFunc("/api/notify/channels/delete",  handleNotifyChannelDelete)    // ★
+    mux.HandleFunc("/api/notify/channels/test",    handleNotifyChannelTest)      // ★
+    mux.HandleFunc("/api/notify/rule",             handleNotifyRule) 
 }
 
 func handleBuildRename(w http.ResponseWriter, r *http.Request) {

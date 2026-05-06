@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"gokins/models"
 	"gokins/store"
+	"gokins/notify"   
 	"io"
 	"os"
 	"os/exec"
@@ -61,6 +62,7 @@ func (s *safeLogWriter) WriteRaw(data []byte) {
 	s.file.Sync()
 }
 
+
 // Execute 异步执行，同名任务自动排队
 func Execute(job models.Job, params map[string]string) {
 	go func() {
@@ -94,6 +96,8 @@ func Execute(job models.Job, params map[string]string) {
 			Status:    "RUNNING",
 			LogFile:   logFileName,
 		})
+		notify.Dispatch(job.JobName, buildID, notify.EventStart, "") // ★ 任务开始通知
+		store.RecordBuildStart(job.JobName)    
 
 		// ── Context & 取消 ──────────────────────────────────────────
 		ctx, cancel := context.WithCancel(context.Background())
@@ -285,21 +289,37 @@ func Execute(job models.Job, params map[string]string) {
 			execErr = cmd.Wait()
 		}
 
-		// ── 统一写最终状态 ────────────────────────────────────────────
+		// ── 统一写最终状态 + 触发通知 ────────────────────────────────
 		endTime := time.Now().Unix()
 		if execErr != nil {
 			if ctx.Err() == context.Canceled {
 				safeLog.WriteLine("SYSTEM", "🛑 任务被手动中断")
 				store.UpdateHistoryStatus(job.JobName, buildID, "ABORTED", endTime)
+				notify.Dispatch(job.JobName, buildID, notify.EventAbort, "手动终止")
 			} else {
 				safeLog.WriteLine("SYSTEM", fmt.Sprintf("❌ 执行失败: %v", execErr))
 				store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", endTime)
+				notify.Dispatch(job.JobName, buildID, notify.EventFailure, readLogTail(logFileName, 3))
 			}
 		} else {
 			safeLog.WriteLine("SYSTEM", "✅ 执行成功")
 			store.UpdateHistoryStatus(job.JobName, buildID, "SUCCESS", endTime)
+			notify.Dispatch(job.JobName, buildID, notify.EventSuccess, "")
 		}
 	}()
+}
+
+// readLogTail 读取日志文件最后 n 行，用作失败通知的详情摘要
+func readLogTail(logFile string, n int) string {
+    data, err := os.ReadFile(logFile)
+    if err != nil {
+        return ""
+    }
+    lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+    if len(lines) <= n {
+        return strings.Join(lines, "\n")
+    }
+    return strings.Join(lines[len(lines)-n:], "\n")
 }
 
 func Stop(jobName string) {

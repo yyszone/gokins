@@ -1,0 +1,16 @@
+[
+  {
+    "id": 1,
+    "name": "钉钉",
+    "type": "dingtalk",
+    "config": "{\"webhook\":\"https://oapi.dingtalk.com/robot/send?access_token=717af7e1869db955c2efd79515413b8ffb4b5c3b42e25c58d77bc03bad1023b9\",\"secret\":\"SECe815347ee8caacce41fe30627664638086523ab07264c5c18dd101f9f5d86b50\"}",
+    "enabled": true
+  },
+  {
+    "id": 2,
+    "name": "qq邮箱",
+    "type": "email",
+    "config": "{\"host\":\"smtp.qq.com\",\"port\":\"465\",\"user\":\"534640040@qq.com\",\"pass\":\"ynzhvblnwbxgcbcf\",\"to\":\"534640040@qq.com\",\"from_name\":\"Gokins CI\",\"webhook\":\"\",\"secret\":\"\"}",
+    "enabled": true
+  }
+]

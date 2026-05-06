@@ -133,6 +133,7 @@
 
         <!-- Header -->
         <header class="bf-header">
+   
             <div class="flex items-center gap-4">
                 <div class="brand" @click="goHome">
                     <span class="brand-emoji">🦋</span>
@@ -221,17 +222,18 @@
                 加载中...
             </div>
         </main>
-
         <!-- 底部保存栏 -->
         <div class="s-save-bar" v-if="loaded">
             <span style="font-size:0.82rem;color:#94a3b8;" v-if="dirty">● 有未保存的更改</span>
+            <button @click="goNotify" class="bf-btn bf-btn-ghost">🔔 通知设置</button>
             <button @click="goHome" class="bf-btn bf-btn-ghost">返回首页</button>
             <button @click="save" :disabled="saving" class="bf-btn bf-btn-primary">
                 {{ saving ? '保存中...' : '💾 保存设置' }}
             </button>
         </div>
+        
     </div>
-
+    
     <!-- Toast 提示 -->
     <div class="toast" :class="{ show: toastVisible }">{{ toastMsg }}</div>
 </div>
@@ -312,6 +314,7 @@ createApp({
             setTimeout(() => { this.toastVisible = false; }, 2500);
         },
         goHome() { window.location.href = '/'; },
+        goNotify() { window.location.href = '/notify'; },
         logout() { Auth.logout(); }
     }
 }).mount('#app');

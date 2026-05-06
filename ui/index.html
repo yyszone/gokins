@@ -478,6 +478,8 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                goNotify() { window.location.href = '/notify'; }, // 通知设置
+
                 // 格式化秒数为 1m 20s
                 formatDurationSeconds(s) {
                     if (s < 60) return s + 's';
