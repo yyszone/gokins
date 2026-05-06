@@ -1255,3 +1255,30 @@ footer {
 .h-dot.failed { background: #ef4444; }
 .h-dot.aborted { background: #94a3b8; }
 .h-dot.running { background: #3b82f6; animation: pulse 1s infinite; }
+
+/* 底部追加按钮样式 */
+.dag-append-btn {
+    width: 100%;
+    padding: 12px;
+    border: 2px dashed rgba(59, 130, 246, 0.3); /* 蓝色虚线 */
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.5);
+    color: #3b82f6;
+    font-size: 0.85rem;
+    font-weight: 700;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+
+.dag-append-btn:hover {
+    background: rgba(59, 130, 246, 0.05);
+    border-color: #3b82f6;
+    transform: translateY(-1px);
+}
+
+.dag-append-btn:active {
+    transform: translateY(0);
+}

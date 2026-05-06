@@ -332,6 +332,12 @@
                             </div>
                             <textarea v-model="task._scriptStr" rows="3" placeholder="Shell 脚本..." class="bf-input bf-textarea bf-shell w-full"></textarea>
                         </div>
+                         <!-- ✨ 新增：底部的“追加”按钮 -->
+                        <div class="mt-2">
+                            <button @click="addDagTask" class="dag-append-btn">
+                                <span>+ 追加子任务</span>
+                            </button>
+                        </div>
                     </div>
 
                     <!-- 没有 dag_tasks 时显示一个添加入口 -->
@@ -514,7 +520,33 @@
                     this.refreshLog(false); // 切换后立刻刷新当前日志
                 },
                 addDagTask() {
-                        this.editForm.dag_tasks.push({ name: '', _needsStr: '', _scriptStr: '', script: [], needs: [] });
+                         // 1. 推入新任务
+                        this.editForm.dag_tasks.push({ 
+                            name: '', 
+                            _needsStr: '', 
+                            _scriptStr: '', 
+                            script: [], 
+                            needs: [] 
+                        });
+                        
+                        // 2. 等待 Vue 渲染 DOM 后执行定位
+                        this.$nextTick(() => {
+                            // 获取所有的 DAG 任务卡片
+                            const cards = document.querySelectorAll('.dag-task-card');
+                            if (cards.length > 0) {
+                                const lastCard = cards[cards.length - 1];
+
+                                // ✨ 核心逻辑 A：平滑滚动到这个新卡片，并让它处于视口中间位置
+                                lastCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+                                // ✨ 核心逻辑 B：自动聚焦到该卡片的第一个输入框（任务名）
+                                const firstInput = lastCard.querySelector('input');
+                                if (firstInput) {
+                                    // 延迟一小下聚焦，确保滚动不冲突
+                                    setTimeout(() => firstInput.focus(), 300);
+                                }
+                            }
+                        });
                     },
                 // 设置
                 goSettings() { 
