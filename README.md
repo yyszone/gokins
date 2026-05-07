@@ -464,3 +464,32 @@ go build \
             -X 'gokins/version.GitMessage=$(git log -1 --pretty=%s)'" \
   -o gokins
 
+<!-- gokins 服务 -->
+```bash
+/etc/systemd/system/gokins.service
+```
+```bash
+[Unit]
+Description=Gokins CI Service
+# 等待网络真正连通，并且等待系统时间同步完成再启动
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+User=root
+Group=root
+WorkingDirectory=/root/gokins-app
+
+# 简单直接运行，不再需要 bash -lc 或 mise
+ExecStart=/root/gokins-app/gokins
+
+Restart=always
+
+# 只需要最基础的系统 PATH
+Environment="PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl"
+Environment=GOKINS_USER=yys
+Environment=GOKINS_PASS=123456
+
+[Install]
+WantedBy=multi-user.target
+```
