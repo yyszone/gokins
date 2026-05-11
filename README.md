@@ -468,7 +468,7 @@ go build \
 ```bash
 /etc/systemd/system/gokins.service
 ```
-```bash
+```yaml
 [Unit]
 Description=Gokins CI Service
 # 等待网络真正连通，并且等待系统时间同步完成再启动
@@ -492,4 +492,11 @@ Environment=GOKINS_PASS=123456
 
 [Install]
 WantedBy=multi-user.target
+```
+
+
+
+# 编译x86和arm64
+```bash
+    make build-all
 ```

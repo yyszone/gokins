@@ -11,6 +11,16 @@ FLAGS   := -X gokins/version.BuildDate=$(DATE) \
 build:
 	go build -ldflags "$(FLAGS)" -o gokins .
 
+# 新增：同时编译 本机架构 + arm64 架构
+.PHONY: build-all
+build-all: build build-arm64
+
+# 新增：单独编译 Linux arm64 版本（给你的服务器用）
+.PHONY: build-arm64
+build-arm64:
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(FLAGS)" -o gokins-arm64 .
+
+
 # 顺便加个快速运行
 .PHONY: run
 run: build
