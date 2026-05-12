@@ -212,19 +212,29 @@ func NextBuildID(jobName string) int {
 }
 
 func AddHistory(record models.BuildRecord) {
-    mutex.Lock()
-    defer mutex.Unlock()
-    history[record.JobName] = append([]models.BuildRecord{record}, history[record.JobName]...)
+	mutex.Lock()
+	defer mutex.Unlock()
+	history[record.JobName] = append([]models.BuildRecord{record}, history[record.JobName]...)
 
-    max := GetMaxHistory(record.JobName) // ← 改这一行
-    if max <= 0 {
-        max = 1000 // 安全兜底，防止无限增长
-    }
-    if len(history[record.JobName]) > max {
-        history[record.JobName] = history[record.JobName][:max]
-    }
-    SaveHistory()
+	max := GetMaxHistory(record.JobName)
+	if max <= 0 {
+		max = 1000 // 安全兜底，防止无限增长
+	}
+	
+	// 1. 截断内存中的历史记录
+	if len(history[record.JobName]) > max {
+		history[record.JobName] = history[record.JobName][:max]
+	}
+	SaveHistory()
+
+	// 2. 深拷贝一份当前有效的记录名单
+	validRecords := make([]models.BuildRecord, len(history[record.JobName]))
+	copy(validRecords, history[record.JobName])
+
+	// 3. 异步扫描并删除无用的物理文件
+	go cleanPhysicalLogs(record.JobName, validRecords)
 }
+
 func UpdateHistoryStatus(jobName string, buildID int, status string, endTime int64) {
 	mutex.Lock()
 	defer mutex.Unlock()
@@ -269,4 +279,67 @@ func UpdateBuildName(jobName string, buildID int, name string) bool {
         }
     }
     return false
+}
+
+
+// EnforceAllHistoryLimits 供保存设置时全局调用
+func EnforceAllHistoryLimits() {
+	mutex.Lock()
+	defer mutex.Unlock()
+
+	changed := false
+	for _, job := range jobs {
+		max := GetMaxHistory(job.JobName)
+		if max <= 0 {
+			max = 1000
+		}
+
+		records := history[job.JobName]
+		if len(records) > max {
+			history[job.JobName] = records[:max]
+			changed = true
+		}
+
+		// 深拷贝有效名单进行异步物理清理
+		validRecords := make([]models.BuildRecord, len(history[job.JobName]))
+		copy(validRecords, history[job.JobName])
+		go cleanPhysicalLogs(job.JobName, validRecords)
+	}
+
+	if changed {
+		SaveHistory()
+	}
+}
+
+// ★ 新增：核心扫盘清理逻辑
+// 扫描物理日志目录，找出所有不在 validRecords 里的孤儿日志文件并删除
+func cleanPhysicalLogs(jobName string, validRecords[]models.BuildRecord) {
+	// 1. 把所有合法的日志文件名提取出来作为白名单
+	validFiles := make(map[string]bool)
+	for _, r := range validRecords {
+		if r.LogFile != "" {
+			validFiles[filepath.Base(r.LogFile)] = true // filepath.Base 提取纯文件名，如 "21.log"
+		}
+	}
+
+	// 2. 找到该任务的物理日志目录
+	logDir := filepath.Join("logs", jobName)
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		return // 如果文件夹不存在或无法读取则跳过
+	}
+
+	// 3. 遍历文件夹里的所有文件
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		
+		// 如果真实存在的文件不在白名单里，格杀勿论！
+		if !validFiles[entry.Name()] {
+			deadFile := filepath.Join(logDir, entry.Name())
+			os.Remove(deadFile)
+			fmt.Printf("[Clean] 🗑 已自动删除过期/孤儿日志: %s\n", deadFile)
+		}
+	}
 }

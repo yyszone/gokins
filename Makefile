@@ -25,3 +25,5 @@ build-arm64:
 .PHONY: run
 run: build
 	./gokins
+
+

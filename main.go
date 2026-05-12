@@ -56,7 +56,7 @@ func main() {
 	// 启动前注入，让 runner 能读到
 	os.Setenv("GOKINS_PORT", port)
 	
-	user := getEnvDefault("GOKINS_USER", "admin")
+	user := getEnvDefault("GOKINS_USER", "yys")
 	fmt.Printf(`
 ========================================
 🚀 Gokins 启动成功！
