@@ -230,7 +230,13 @@ const LogParser = {
                 line += '</span>'.repeat(openSpans);
 
                 line = line.replace(urlRegex, '<a href="$1" target="_blank" class="terminal-link">$1</a>');
-
+                
+                // ======= 🌟 新增：对命令执行块中的 $ 变量进行高亮 =======
+                if (currentBlock === 'cmd') {
+                    // 匹配 $VAR 或 ${VAR} 并包裹一个带颜色样式的 span
+                    line = line.replace(/(\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\}))/g, '<span style="color: #f59e0b; font-weight: bold;">$1</span>');
+                }
+                // ===================================================
                 const customLogMatch = line.match(/^\[(.*?)(?:-|>)第\d+行\s+([\d-:\s,]+)\](.*)/) || line.match(/^\[(.*?-第\d+行)\s+([\d-:\s,]+)\](.*)/);
                 if (customLogMatch) {
                     line = `<span class="t-log-file">[${customLogMatch[1]}]</span> <span class="t-time">${customLogMatch[2]}</span> ${customLogMatch[3]}`;

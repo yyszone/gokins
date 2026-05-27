@@ -355,9 +355,21 @@
                                 {{ isShellMaximized ? '🗗 还原' : '🗖 最大化' }}
                             </button>
                         </div>
-                        <!-- 默认行数改为 10 行 -->
-                        <textarea v-model="editForm.execute_shell" rows="10" placeholder="bash / shell 脚本代码..." class="bf-input bf-textarea bf-shell w-full"></textarea>
+                        
+                        <!-- 🌟 双层精准对齐编辑器容器 -->
+                        <div class="editor-overlay-container w-full h-64">
+                            <!-- 1. 底层：高亮渲染层 -->
+                            <pre class="editor-overlay-pre absolute inset-0 w-full h-full pointer-events-none overflow-y-scroll text-[#7ee787]" 
+                                v-html="highlightShellParams(editForm.execute_shell)"></pre>
+                            
+                            <!-- 2. 顶层：透明输入层 (使用 caret-white 保持光标可见) -->
+                            <textarea v-model="editForm.execute_shell" 
+                                    placeholder="bash / shell 脚本代码..." 
+                                    class="editor-overlay-textarea absolute inset-0 w-full h-full bg-transparent text-transparent caret-white resize-none overflow-y-scroll"
+                                    @scroll="$event.target.previousElementSibling.scrollTop = $event.target.scrollTop"></textarea>
+                        </div>
                     </div>
+
                 </div>
 
                 <div class="modal-footer">
@@ -478,6 +490,15 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                // 🌟 新增方法：用于实时计算编辑器中的高亮 HTML
+                highlightShellParams(code) {
+                    if (!code) return '';
+                    // 1. 转义 HTML 字符，防止渲染冲突
+                    let safe = code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                    // 2. 仅修改颜色（绝不能加 font-weight: bold，否则会撑大字符导致排版右漂）
+                    return safe.replace(/(\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\}))/g, '<span style="color: #f59e0b;">$1</span>');
+                },
+
                 goNotify() { window.location.href = '/notify'; }, // 通知设置
 
                 // 格式化秒数为 1m 20s
