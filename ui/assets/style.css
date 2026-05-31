@@ -407,8 +407,14 @@ body {
     min-height: 0;
 }
 
+/* 关键：给 job-detail-card 限高，让它不能无限撑开 */
 .job-detail-card {
     padding: 20px;
+    /* ★ 新增：限制最大高度，超出内部滚动 */
+    max-height: 60vh;
+    overflow-y: auto;
+    /* 不能给 flex: none，否则 terminal 无法占满剩余高度 */
+    flex-shrink: 0;
 }
 
 .run-panel {
@@ -418,6 +424,21 @@ body {
     background: rgba(255, 255, 255, 0.72);
     border: 1px solid rgba(226, 232, 240, 0.9);
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.8);
+    /* ★ 去掉之前加的 max-height/overflow/flex，改由父级滚动 */
+}
+
+.run-panel-params {
+    flex: 1;
+    min-height: 0;           /* flex 子项必须加这个才能真正收缩 */
+    padding-right: 4px;      /* 留出滚动条空间 */
+}
+
+/* ③ 执行按钮 sticky 钉在底部 */
+.run-panel-footer {
+    flex-shrink: 0;
+    padding-top: 10px;
+    border-top: 1px solid rgba(226, 232, 240, 0.7);
+    margin-top: 4px;
 }
 
 .editor-block {

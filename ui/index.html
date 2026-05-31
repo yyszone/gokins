@@ -187,27 +187,23 @@
                         </div>
 
                         <div v-if="showRunPanel" class="run-panel">
-                            <div v-for="param in jobDetail.job.parameters" :key="param.name" class="mb-3 max-w-xl">
-                                <div class="text-sm font-bold text-gray-700">{{ param.name }}</div>
-                                <div class="text-xs text-gray-500 mb-1">{{ param.description }}</div>
+                            <!-- ★ 参数列表包一层，让它独立滚动 -->
+                            <div class="run-panel-params">
+                                <div v-for="param in jobDetail.job.parameters" :key="param.name" class="mb-3 max-w-xl">
+                                    <div class="text-sm font-bold text-gray-700">{{ param.name }}</div>
+                                    <div class="text-xs text-gray-500 mb-1">{{ param.description }}</div>
 
-                                <select
-                                    v-if="param.type === 'Choice'"
-                                    v-model="runParams[param.name]"
-                                    class="bf-input"
-                                >
-                                    <option v-for="opt in param.choices" :key="opt" :value="opt">{{ opt }}</option>
-                                </select>
-
-                                <input
-                                    v-else
-                                    type="text"
-                                    v-model="runParams[param.name]"
-                                    class="bf-input"
-                                >
+                                    <select v-if="param.type === 'Choice'" v-model="runParams[param.name]" class="bf-input">
+                                        <option v-for="opt in param.choices" :key="opt" :value="opt">{{ opt }}</option>
+                                    </select>
+                                    <input v-else type="text" v-model="runParams[param.name]" class="bf-input">
+                                </div>
                             </div>
 
-                            <button @click="confirmRun" class="bf-btn bf-btn-success mt-2">🚀 执行</button>
+                            <!-- ★ 执行按钮单独一层，不参与滚动 -->
+                            <div class="run-panel-footer">
+                                <button @click="confirmRun" class="bf-btn bf-btn-success">🚀 执行</button>
+                            </div>
                         </div>
                     </div>
 
