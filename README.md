@@ -119,7 +119,10 @@ GET /api/job/save
 ```
 GET /api/job/detail?name={job_name}
 ```
-
+#### 获取任务运行状态例子
+```
+curl -s -u "yys:123456" -X POST "http://192.168.31.166:8080/api/job/detail?name=全任务" | grep -o '"is_running":[^,]*' | cut -d: -f2
+```
 返回任务配置及最近构建记录。
 
 ### 查看构建日志
