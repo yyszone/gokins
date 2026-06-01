@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-// executeDAG 核心 DAG 执行逻辑 (高容错并行版：单个任务失败不熔断，仅修剪对应下游依赖)
+// executeDAG 核心 DAG 执行逻辑 (修复多重依赖剪枝 Bug 的终极高容错版)
 func executeDAG(ctx context.Context, tasks []models.DagTask, executeFn func(ctx context.Context, task models.DagTask) error) error {
 	if len(tasks) == 0 {
 		return nil
@@ -73,7 +73,8 @@ func executeDAG(ctx context.Context, tasks []models.DagTask, executeFn func(ctx 
 			mu.Lock()
 			for _, dep := range adj[name] {
 				inDegree[dep]--
-				if inDegree[dep] == 0 {
+				// 🚨 关键修复：只有当入度为 0 且 该任务未曾被其他前置分支“剪枝/跳过”时，才推入准备队列执行
+				if inDegree[dep] == 0 && !failedTasks[dep] {
 					readyCh <- taskMap[dep]
 				}
 			}
@@ -112,6 +113,7 @@ func executeDAG(ctx context.Context, tasks []models.DagTask, executeFn func(ctx 
 
 	return nil
 }
+
 
 // checkCycle 使用 Kahn 算法提前检测 DAG 是否存在死循环
 func checkCycle(inDegree map[string]int, adj map[string][]string, total int) error {
