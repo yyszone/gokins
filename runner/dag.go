@@ -7,8 +7,8 @@ import (
 	"sync"
 )
 
-// executeDAG 核心 DAG 执行逻辑
-func executeDAG(ctx context.Context, tasks[]models.DagTask, executeFn func(ctx context.Context, task models.DagTask) error) error {
+// executeDAG 核心 DAG 执行逻辑 (高容错并行版：单个任务失败不熔断，仅修剪对应下游依赖)
+func executeDAG(ctx context.Context, tasks []models.DagTask, executeFn func(ctx context.Context, task models.DagTask) error) error {
 	if len(tasks) == 0 {
 		return nil
 	}
@@ -39,7 +39,7 @@ func executeDAG(ctx context.Context, tasks[]models.DagTask, executeFn func(ctx c
 
 	readyCh := make(chan models.DagTask, len(tasks))
 	doneCh := make(chan string, len(tasks))
-	errCh := make(chan error, 1) // 只要有一个报错，立即熔断
+	failedCh := make(chan string, len(tasks)) // 用于承载单泳道故障信号
 
 	// 把所有入度为0的初始任务推入就绪队列
 	for name, deg := range inDegree {
@@ -50,31 +50,26 @@ func executeDAG(ctx context.Context, tasks[]models.DagTask, executeFn func(ctx c
 
 	var mu sync.Mutex
 	completedCount := 0
-	runningCount := 0
+	failedTasks := make(map[string]bool) // 记忆发生故障的任务白名单
 
 	for completedCount < len(tasks) {
 		select {
 		case <-ctx.Done(): // 接收到外部的中断信号
 			return fmt.Errorf("DAG 任务被手动终止")
-			
-		case err := <-errCh:
-			return err // 某个子任务执行失败，直接退出 DAG
-			
+
 		case task := <-readyCh:
-			runningCount++
 			go func(t models.DagTask) {
 				if err := executeFn(ctx, t); err != nil {
-					errCh <- fmt.Errorf("子任务 [%s] 执行失败: %v", t.Name, err)
+					fmt.Printf("[DAG-WARN] 子任务 [%s] 执行失败: %v\n", t.Name, err)
+					failedCh <- t.Name
 				} else {
 					doneCh <- t.Name
 				}
 			}(task)
-			
+
 		case name := <-doneCh:
-			runningCount--
 			completedCount++
-			
-			// 解锁下游依赖
+			// 成功执行，安全解锁下游依赖
 			mu.Lock()
 			for _, dep := range adj[name] {
 				inDegree[dep]--
@@ -83,7 +78,36 @@ func executeDAG(ctx context.Context, tasks[]models.DagTask, executeFn func(ctx c
 				}
 			}
 			mu.Unlock()
+
+		case name := <-failedCh:
+			completedCount++
+			mu.Lock()
+			failedTasks[name] = true
+
+			// 🚨 核心自愈：前置失败时，仅递归剪枝受影响的下游任务，使其自动标记完成/跳过，其余不相干的协程全速照常运行！
+			var prune func(string)
+			prune = func(node string) {
+				for _, dep := range adj[node] {
+					if !failedTasks[dep] {
+						failedTasks[dep] = true
+						completedCount++
+						fmt.Printf("[DAG-SKIP] 由于前置节点失败，自动跳过下游任务: [%s]\n", dep)
+						prune(dep) // 递归向下剪枝
+					}
+				}
+			}
+			prune(name)
+			mu.Unlock()
 		}
+	}
+
+	// 如果有任务发生了失败/跳过，最后统一对外汇总报告
+	if len(failedTasks) > 0 {
+		var failedList []string
+		for k := range failedTasks {
+			failedList = append(failedList, k)
+		}
+		return fmt.Errorf("工作流运行完毕，但存在失败/被跳过的任务: %v", failedList)
 	}
 
 	return nil
