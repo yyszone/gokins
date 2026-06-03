@@ -25,7 +25,9 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/logs", handleLogs)
 	mux.HandleFunc("/api/logs/stream", handleLogsStream) // ★ SSE 增量推送
 	mux.HandleFunc("/api/import", handleImport)
+	// ★ 新增：单个任务配置导出接口
 	mux.HandleFunc("/api/export", handleExport)
+	mux.HandleFunc("/api/job/export", handleExportSingle) // 👈 2. 详情页导出：导出单个任务配置 (对应 handleExportSingle)
 	mux.HandleFunc("/api/job/save", handleSaveJob)
 	mux.HandleFunc("/api/job/delete", handleDeleteJob)
 	mux.HandleFunc("/api/webhook", handleWebhook) // ★ Git Webhook 触发
@@ -282,4 +284,25 @@ func handleSaveJob(w http.ResponseWriter, r *http.Request) {
 
 	scheduler.Reload()
 	w.WriteHeader(http.StatusOK)
+}
+
+func handleExportSingle(w http.ResponseWriter, r *http.Request) {
+	jobName := r.URL.Query().Get("name")
+	if jobName == "" {
+		http.Error(w, "missing name", http.StatusBadRequest)
+		return
+	}
+
+	job := store.GetJob(jobName)
+	if job == nil {
+		http.Error(w, "Job not found", http.StatusNotFound)
+		return
+	}
+
+	w.Header().Set("Content-Disposition", "attachment; filename=gokins_job_"+jobName+".json")
+	w.Header().Set("Content-Type", "application/json")
+	
+	encoder := json.NewEncoder(w)
+	encoder.SetIndent("", "  ")
+	encoder.Encode(job)
 }

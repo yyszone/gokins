@@ -184,6 +184,11 @@
                             <button @click="openEditModal(jobDetail.job)" class="bf-btn bf-btn-ghost">⚙ 编辑</button>
                             <button @click="togglePause" class="bf-btn bf-btn-ghost">{{ jobDetail.job.paused ? '▶ 恢复定时' : '⏸ 暂停定时' }}</button>
                             <button @click="deleteJob" class="bf-btn bf-btn-danger">🗑 删除任务</button>
+                            <!-- ★ 新增：导出与导入单个配置按钮 -->
+                            <button @click="exportSingleJob" class="bf-btn bf-btn-ghost">📤 导出单个配置</button>
+                            <button @click="triggerSingleImport" class="bf-btn bf-btn-ghost">📥 导入单个配置</button>
+                            <input type="file" ref="singleImportFile" @change="handleSingleImport" style="display: none;" accept=".json">
+                            
                         </div>
 
                         <div v-if="showRunPanel" class="run-panel">
@@ -486,6 +491,125 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                // 触发隐藏的 file 选择器
+                triggerSingleImport() {
+                    this.$refs.singleImportFile.click();
+                },
+
+                // 处理单个配置的导出
+                async exportSingleJob() {
+                    if (!this.activeJobName) return;
+                    try {
+                        const res = await Auth.fetch(`/api/job/export?name=${encodeURIComponent(this.activeJobName)}`);
+                        const blob = await res.blob();
+                        const url = window.URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = `gokins_job_${this.activeJobName}.json`;
+                        document.body.appendChild(a);
+                        a.click();
+                        window.URL.revokeObjectURL(url);
+                        document.body.removeChild(a);
+                    } catch (e) {
+                        alert("导出单个配置失败: " + e.message);
+                    }
+                },
+
+                // 处理单个配置的导入与重名覆盖提示
+                handleSingleImport(e) {
+                    const file = e.target.files[0];
+                    if (!file) return;
+
+                    const reader = new FileReader();
+                    reader.onload = async (evt) => {
+                        try {
+                            const rawText = evt.target.result;
+                            const jobData = JSON.parse(rawText);
+
+                            if (!jobData || !jobData.job_name) {
+                                alert("错误：无效的任务配置文件，必须包含 job_name 字段！");
+                                return;
+                            }
+
+                            // 检查导入的任务名是否在当前系统中已存在
+                            const existing = this.jobs.find(j => j.job_name === jobData.job_name);
+                            if (existing) {
+                                const confirmOverwrite = confirm(
+                                    `⚠️ 警告：任务 [ ${jobData.job_name} ] 在系统中已存在！\n\n确定要用导入的配置覆盖当前配置吗？此操作将更新任务的所有参数设置，但不会影响其已有的构建历史记录。`
+                                );
+                                if (!confirmOverwrite) {
+                                    e.target.value = ''; // 重置文件选择器
+                                    return;
+                                }
+                            } else {
+                                const confirmCreate = confirm(`确定要导入并新建任务 [ ${jobData.job_name} ] 吗？`);
+                                if (!confirmCreate) {
+                                    e.target.value = '';
+                                    return;
+                                }
+                            }
+
+                            // 对导入的数据结构进行容错和兼容整理
+                            if (Array.isArray(jobData.parameters)) {
+                                jobData.parameters = jobData.parameters.map(p => ({
+                                    type: p.type || 'String',
+                                    name: p.name || '',
+                                    description: p.description || '',
+                                    default_value: p.default_value || '',
+                                    choices: Array.isArray(p.choices) ? p.choices : []
+                                }));
+                            } else {
+                                jobData.parameters = [];
+                            }
+
+                            if (Array.isArray(jobData.dag_tasks)) {
+                                jobData.dag_tasks = jobData.dag_tasks.map(t => ({
+                                    name: t.name || '',
+                                    script: Array.isArray(t.script) ? t.script : [],
+                                    needs: Array.isArray(t.needs) ? t.needs : []
+                                }));
+                            } else {
+                                jobData.dag_tasks = [];
+                            }
+
+                            // 构造保存所需的 Payload
+                            const payload = {
+                                old_job_name: jobData.job_name, // 指定旧名字为自身，后端将执行在原有任务上的原地更新（覆盖）
+                                ...jobData
+                            };
+
+                            const res = await Auth.fetch('/api/job/save', {
+                                method: 'POST',
+                                body: JSON.stringify(payload)
+                            });
+
+                            if (!res.ok) {
+                                const errText = await res.text();
+                                alert('导入任务失败: ' + errText);
+                                return;
+                            }
+
+                            alert(`🎉 任务 [ ${jobData.job_name} ] 配置导入成功！`);
+
+                            // 导入完成后刷新页面数据：如果是覆盖当前详情页，则刷新详情；否则跳转或更新列表
+                            if (this.currentView === 'detail') {
+                                if (this.activeJobName === jobData.job_name) {
+                                    await this.loadData();
+                                } else {
+                                    await this.goToDetail(jobData.job_name);
+                                }
+                            } else {
+                                this.loadData();
+                            }
+
+                        } catch (err) {
+                            alert("导入失败，请确保导入的是合法的 JSON 配置文件: " + err.message);
+                        } finally {
+                            e.target.value = ''; // 确保处理完毕后重置 file input，以便下次可以选择相同文件
+                        }
+                    };
+                    reader.readAsText(file);
+                },
                 // 🌟 新增方法：用于实时计算编辑器中的高亮 HTML
                 highlightShellParams(code) {
                     if (!code) return '';
