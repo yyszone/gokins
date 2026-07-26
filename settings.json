@@ -2,5 +2,10 @@
   "max_history_per_job": {
     "获取电脑信息": 19
   },
-  "global_max_history": 0
+  "global_max_history": 0,
+  "timeout_per_job": {
+    "测试通知": 1,
+    "获取电脑信息": 1
+  },
+  "global_timeout": 0
 }

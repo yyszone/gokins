@@ -133,7 +133,6 @@
 
         <!-- Header -->
         <header class="bf-header">
-   
             <div class="flex items-center gap-4">
                 <div class="brand" @click="goHome">
                     <span class="brand-emoji">🦋</span>
@@ -176,10 +175,27 @@
                                 <span v-if="!settings.global_max_history" class="s-badge-unlimited">∞ 不限</span>
                             </div>
                         </div>
+                        <div class="s-row">
+                            <div class="s-label">
+                                <div class="s-label-name">默认运行超时时间</div>
+                                <div class="s-label-hint">所有未单独配置的任务都使用此超时限制，留空或 0 表示不限制</div>
+                            </div>
+                            <div class="s-input-wrap">
+                                <input
+                                    type="number"
+                                    v-model.number="settings.global_timeout"
+                                    class="s-num-input"
+                                    placeholder="不限制"
+                                    min="0"
+                                >
+                                <span class="s-unit">分钟</span>
+                                <span v-if="!settings.global_timeout" class="s-badge-unlimited">∞ 不限</span>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
-                <!-- 任务单独配置 -->
+                <!-- 任务历史保存限制 -->
                 <div class="s-section">
                     <div class="s-section-head">
                         📋 各任务历史条数限制
@@ -204,13 +220,57 @@
                                     min="0"
                                 >
                                 <span class="s-unit">条</span>
-                                <span
-                                    v-if="!getJobMax(job.job_name)"
-                                    class="s-badge-unlimited"
-                                >
+                                <span v-if="!getJobMax(job.job_name)" class="s-badge-unlimited">
                                     {{ settings.global_max_history ? settings.global_max_history + '条' : '∞' }}
                                 </span>
                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 任务超时控制限制 -->
+                <div class="s-section">
+                    <div class="s-section-head">
+                        ⏰ 各任务运行超时限制
+                        <span style="font-size:0.78rem;color:#94a3b8;font-weight:500;margin-left:4px">留空则使用全局默认</span>
+                    </div>
+                    <div class="s-section-body">
+                        <div v-if="jobs.length === 0" style="text-align:center;padding:24px;color:#94a3b8;">
+                            暂无任务
+                        </div>
+                        <div v-for="job in jobs" :key="job.job_name" class="s-row">
+                            <div class="s-label">
+                                <div class="s-label-name">{{ job.job_name }}</div>
+                            </div>
+                            <div class="s-input-wrap">
+                                <input
+                                    type="number"
+                                    :value="getJobTimeout(job.job_name)"
+                                    @input="setJobTimeout(job.job_name, $event.target.value)"
+                                    class="s-num-input"
+                                    placeholder="默认"
+                                    min="0"
+                                >
+                                <span class="s-unit">分钟</span>
+                                <span v-if="!getJobTimeout(job.job_name)" class="s-badge-unlimited">
+                                    {{ settings.global_timeout ? settings.global_timeout + '分钟' : '∞' }}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 配置备份与恢复 -->
+                <div class="s-section">
+                    <div class="s-section-head">💾 配置备份与恢复</div>
+                    <div class="s-section-body">
+                        <div class="flex gap-3">
+                            <button @click="exportSettings" class="bf-btn bf-btn-success">📤 导出设置 JSON</button>
+                            <button @click="triggerSettingsImport" class="bf-btn bf-btn-ghost">📥 导入设置 JSON</button>
+                            <input type="file" ref="settingsImportFile" @change="handleSettingsImport" style="display: none;" accept=".json">
+                        </div>
+                        <div style="font-size: 0.78rem; color: #94a3b8; margin-top: 10px;">
+                            提示：导入配置将直接覆写所有的全局参数和各任务特定的规则设置。
                         </div>
                     </div>
                 </div>
@@ -222,6 +282,7 @@
                 加载中...
             </div>
         </main>
+        
         <!-- 底部保存栏 -->
         <div class="s-save-bar" v-if="loaded">
             <span style="font-size:0.82rem;color:#94a3b8;" v-if="dirty">● 有未保存的更改</span>
@@ -249,7 +310,9 @@ createApp({
             jobs: [],
             settings: {
                 global_max_history: 0,
-                max_history_per_job: {}
+                global_timeout: 0,
+                max_history_per_job: {},
+                timeout_per_job: {}
             },
             originalJson: '',
             currentUser: localStorage.getItem('gokins_user') || 'User',
@@ -276,7 +339,9 @@ createApp({
             const data = await res.json();
             this.settings = {
                 global_max_history: data.global_max_history || 0,
-                max_history_per_job: data.max_history_per_job || {}
+                global_timeout: data.global_timeout || 0,
+                max_history_per_job: data.max_history_per_job || {},
+                timeout_per_job: data.timeout_per_job || {}
             };
         },
         getJobMax(jobName) {
@@ -289,7 +354,18 @@ createApp({
             } else {
                 delete this.settings.max_history_per_job[jobName];
             }
-            // 手动触发 watch（因为直接删 key Vue 不一定感知）
+            this.dirty = JSON.stringify(this.settings) !== this.originalJson;
+        },
+        getJobTimeout(jobName) {
+            return this.settings.timeout_per_job[jobName] || 0;
+        },
+        setJobTimeout(jobName, val) {
+            const n = parseInt(val) || 0;
+            if (n > 0) {
+                this.settings.timeout_per_job[jobName] = n;
+            } else {
+                delete this.settings.timeout_per_job[jobName];
+            }
             this.dirty = JSON.stringify(this.settings) !== this.originalJson;
         },
         async save() {
@@ -307,6 +383,64 @@ createApp({
             } finally {
                 this.saving = false;
             }
+        },
+        async exportSettings() {
+            try {
+                const res = await Auth.fetch('/api/settings/export');
+                const blob = await res.blob();
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `gokins_settings_${new Date().getTime()}.json`;
+                document.body.appendChild(a);
+                a.click();
+                window.URL.revokeObjectURL(url);
+                document.body.removeChild(a);
+                this.showToast('✅ 系统配置导出完成');
+            } catch (e) {
+                this.showToast('❌ 导出失败: ' + e.message);
+            }
+        },
+        triggerSettingsImport() {
+            this.$refs.settingsImportFile.click();
+        },
+        handleSettingsImport(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = async (evt) => {
+                try {
+                    const rawText = evt.target.result;
+                    const importedSettings = JSON.parse(rawText);
+
+                    if (importedSettings.global_max_history === undefined && importedSettings.global_timeout === undefined) {
+                        this.showToast('❌ 导入失败: 无效的文件格式');
+                        return;
+                    }
+
+                    if (confirm('⚠️ 警告：导入新配置将直接覆盖系统当前设置！是否确认执行该操作？')) {
+                        const res = await Auth.fetch('/api/settings/import', {
+                            method: 'POST',
+                            body: JSON.stringify(importedSettings)
+                        });
+                        if (res.ok) {
+                            this.showToast('🎉 设置配置已顺利导入！');
+                            await this.loadSettings();
+                            this.originalJson = JSON.stringify(this.settings);
+                            this.dirty = false;
+                        } else {
+                            const errText = await res.text();
+                            this.showToast('❌ 导入失败: ' + errText);
+                        }
+                    }
+                } catch (err) {
+                    this.showToast('❌ JSON 异常: ' + err.message);
+                } finally {
+                    e.target.value = '';
+                }
+            };
+            reader.readAsText(file);
         },
         showToast(msg) {
             this.toastMsg = msg;

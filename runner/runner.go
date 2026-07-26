@@ -99,8 +99,16 @@ func Execute(job models.Job, params map[string]string) {
 		notify.Dispatch(job.JobName, buildID, notify.EventStart, "") // ★ 任务开始通知
 		store.RecordBuildStart(job.JobName)    
 
-		// ── Context & 取消 ──────────────────────────────────────────
-		ctx, cancel := context.WithCancel(context.Background())
+		// ── Context & 取消 (替换原来的 ctx, cancel := context.WithCancel...) ─────────
+		var ctx context.Context
+		var cancel context.CancelFunc
+		timeoutMins := store.GetJobTimeout(job.JobName)
+		if timeoutMins > 0 {
+			ctx, cancel = context.WithTimeout(context.Background(), time.Duration(timeoutMins)*time.Minute)
+			safeLog.WriteLine("SYSTEM", fmt.Sprintf("⏱ 已启用任务超时控制限制，最大运行时间: %d 分钟", timeoutMins))
+		} else {
+			ctx, cancel = context.WithCancel(context.Background())
+		}
 		mutex.Lock()
 		cancelFunc[job.JobName] = cancel
 		mutex.Unlock()
@@ -289,13 +297,17 @@ func Execute(job models.Job, params map[string]string) {
 			execErr = cmd.Wait()
 		}
 
-		// ── 统一写最终状态 + 触发通知 ────────────────────────────────
+		// ── 统一写最终状态 + 触发通知 (替换原 execErr != nil 判定块) ─────────────────
 		endTime := time.Now().Unix()
 		if execErr != nil {
 			if ctx.Err() == context.Canceled {
 				safeLog.WriteLine("SYSTEM", "🛑 任务被手动中断")
 				store.UpdateHistoryStatus(job.JobName, buildID, "ABORTED", endTime)
 				notify.Dispatch(job.JobName, buildID, notify.EventAbort, "手动终止")
+			} else if ctx.Err() == context.DeadlineExceeded {
+				safeLog.WriteLine("SYSTEM", "⏰ 任务运行已超过预设时间，触发超时自动终止")
+				store.UpdateHistoryStatus(job.JobName, buildID, "TIMEOUT", endTime)
+				notify.Dispatch(job.JobName, buildID, notify.EventTimeout, "执行超时")
 			} else {
 				safeLog.WriteLine("SYSTEM", fmt.Sprintf("❌ 执行失败: %v", execErr))
 				store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", endTime)

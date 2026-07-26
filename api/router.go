@@ -47,6 +47,8 @@ func RegisterRoutes(mux *http.ServeMux) {
     mux.HandleFunc("/api/notify/channels/delete",  handleNotifyChannelDelete)    // ★
     mux.HandleFunc("/api/notify/channels/test",    handleNotifyChannelTest)      // ★
     mux.HandleFunc("/api/notify/rule",             handleNotifyRule) 
+	mux.HandleFunc("/api/settings/export", handleExportSettings) // 👈 新增
+	mux.HandleFunc("/api/settings/import", handleImportSettings) // 👈 新增
 }
 
 func handleBuildRename(w http.ResponseWriter, r *http.Request) {
