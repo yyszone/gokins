@@ -1370,3 +1370,31 @@ footer {
 .editor-overlay-textarea::selection {
     background: rgba(59, 130, 246, 0.3) !important;
 }
+
+/* 首页卡片自定义指标样式 */
+.job-meta-timeout {
+    color: #dc2626 !important; /* 柔和红色 */
+    font-weight: 700;
+}
+.job-meta-history {
+    color: #059669 !important; /* 柔和绿色 */
+    font-weight: 700;
+}
+
+/* 首页任务卡片通知渠道自定义颜色 */
+.job-meta-notify-email {
+    color: #2563eb !important; /* 经典深蓝 */
+    font-weight: 700;
+}
+.job-meta-notify-dingtalk {
+    color: #ea580c !important; /* 钉钉橙 */
+    font-weight: 700;
+}
+.job-meta-notify-wecom {
+    color: #16a34a !important; /* 企微绿 */
+    font-weight: 700;
+}
+.job-meta-notify-webhook {
+    color: #7c3aed !important; /* 飞书/通用紫 */
+    font-weight: 700;
+}

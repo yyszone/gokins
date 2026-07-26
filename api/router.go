@@ -111,6 +111,9 @@ type JobListView struct {
 	NextRun      int64    `json:"next_run"`      // 下次运行时间戳
 	LastBuildID int    `json:"last_build_id"`
 	Health       []string `json:"health"`        // 最近5次状态 ["SUCCESS", "FAILED", ...]
+	MaxHistory   int      `json:"max_history"`   // 👈 新增：最大历史保留数
+	Timeout      int      `json:"timeout"`       // 👈 新增：超时限制时间
+	NotifyTypes  []string `json:"notify_types"`  // 👈 新增：当前任务激活的通知类型
 }
 
 func handleGetJobs(w http.ResponseWriter, r *http.Request) {
@@ -118,14 +121,47 @@ func handleGetJobs(w http.ResponseWriter, r *http.Request) {
 	var view []JobListView
 	cronParser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
 
+	// 1. 提前查出所有已启用的渠道并做映射，避免在循环中高频 I/O 读盘，确保性能
+	channels := store.GetNotifyChannels()
+	chanMap := make(map[int64]string)
+	for _, ch := range channels {
+		if ch.Enabled {
+			chanMap[ch.ID] = ch.Type
+		}
+	}
+
 	for _, j := range jobs {
 		history := store.GetHistory(j.JobName)
 		isRunning := runner.IsRunning(j.JobName)
 		
+		// 2. 查找该任务绑定的通知规则
+		var activeNotifies []string
+		rule := store.GetTaskNotifyRule(j.JobName)
+		if rule != nil && len(rule.ChannelIDs) > 0 {
+			for _, cid := range rule.ChannelIDs {
+				if t, exists := chanMap[cid]; exists {
+					// 简单去重
+					found := false
+					for _, existing := range activeNotifies {
+						if existing == t {
+							found = true
+							break
+						}
+					}
+					if !found {
+						activeNotifies = append(activeNotifies, t)
+					}
+				}
+			}
+		}
+
 		item := JobListView{
 			Job: j,
 			IsRunning: isRunning,
 			Health: []string{},
+			MaxHistory: store.GetMaxHistory(j.JobName), 
+			Timeout:    store.GetJobTimeout(j.JobName),  
+			NotifyTypes: activeNotifies, // 👈 新增：将匹配到的渠道列表传入
 		}
 
 		if len(history) > 0 {

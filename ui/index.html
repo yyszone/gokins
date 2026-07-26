@@ -72,7 +72,7 @@
                                         <span v-if="job.paused" class="job-badge">已暂停</span>
                                     </h2>
                                     
-                                    <div class="job-meta">
+                                     <div class="job-meta">
                                         <!-- 耗时显示 -->
                                         <span v-if="job.last_duration">⏱ 耗时: {{ formatDurationSeconds(job.last_duration) }}</span>
                                         <!-- 倒计时显示 -->
@@ -81,6 +81,14 @@
                                             ⏳ 下次: {{ getCountdown(job.next_run) }}
                                         </span>
                                         <span>📅 Cron: {{ job.build_periodically[0] || '无' }}</span>
+                                        
+                                        <!-- 🌟 新增展示：如有设置超时或历史条数，在此呈现实体信息 -->
+                                        <span v-if="job.timeout" class="job-meta-timeout">⏱ 超时: {{ job.timeout }}m</span>
+                                        <span v-if="job.max_history" class="job-meta-history">📦 保留: {{ job.max_history }}条</span>
+                                         <!-- 🌟 新增：通知渠道图标展示 -->
+                                        <span v-for="nt in job.notify_types" :key="nt" :class="'job-meta-notify-' + nt">
+                                            {{ getNotifyIcon(nt) }} {{ getNotifyLabel(nt) }}
+                                        </span>
                                     </div>
 
                                     <!-- 最近 5 次健康预览 -->
@@ -1062,7 +1070,13 @@
                     const d = new Date(ts * 1000);
                     return d.toTimeString().substring(0, 8);
                 },
-
+                getNotifyIcon(t) {
+                    return { dingtalk: '🔔', email: '📧', wecom: '💬', webhook: '🔗' }[t] || '📡';
+                },
+                getNotifyLabel(t) {
+                    return { dingtalk: '钉钉', email: '邮件', wecom: '企微', webhook: 'Webhook' }[t] || t;
+                },
+                
                 handleKeydown(e) {
                     if (e.key === 'Escape' && this.isTerminalMaximized) {
                         this.isTerminalMaximized = false;

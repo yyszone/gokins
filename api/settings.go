@@ -27,27 +27,48 @@ func handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// 新增：导出 settings 页面配置
+// 导出系统配置（包含基本设置、通知渠道、通知规则）
 func handleExportSettings(w http.ResponseWriter, r *http.Request) {
-	s := store.GetSettings()
+	payload := struct {
+		Settings       models.Settings                  `json:"settings"`
+		NotifyChannels []store.NotifyChannel            `json:"notify_channels"`
+		NotifyRules    map[string]store.TaskNotifyRule  `json:"notify_rules"`
+	}{
+		Settings:       store.GetSettings(),
+		NotifyChannels: store.GetNotifyChannels(),
+		NotifyRules:    store.GetNotifyRules(),
+	}
+
 	w.Header().Set("Content-Disposition", "attachment; filename=gokins_settings.json")
 	w.Header().Set("Content-Type", "application/json")
 	encoder := json.NewEncoder(w)
 	encoder.SetIndent("", "  ")
-	encoder.Encode(s)
+	encoder.Encode(payload)
 }
 
-// 新增：导入 settings 页面配置
+// 导入系统配置（覆盖基本设置与通知数据）
 func handleImportSettings(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	var s models.Settings
-	if err := json.NewDecoder(r.Body).Decode(&s); err != nil {
+	var req struct {
+		Settings       models.Settings                  `json:"settings"`
+		NotifyChannels []store.NotifyChannel            `json:"notify_channels"`
+		NotifyRules    map[string]store.TaskNotifyRule  `json:"notify_rules"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "invalid json", http.StatusBadRequest)
 		return
 	}
-	store.SaveSettings(s)
+
+	// 保存基本设置
+	store.SaveSettings(req.Settings)
+	
+	// 导入通知配置（若 JSON 中包含此配置段）
+	if req.NotifyChannels != nil || req.NotifyRules != nil {
+		store.ImportNotifyData(req.NotifyChannels, req.NotifyRules)
+	}
+
 	w.WriteHeader(http.StatusOK)
 }

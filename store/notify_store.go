@@ -212,3 +212,38 @@ func CheckDerivedEvents(jobName, baseEvent string, rule *TaskNotifyRule) []strin
 
 	return extra
 }
+
+// GetNotifyRules 返回所有通知规则副本
+func GetNotifyRules() map[string]TaskNotifyRule {
+	notifyMu.RLock()
+	defer notifyMu.RUnlock()
+	cp := make(map[string]TaskNotifyRule, len(notifyRules))
+	for k, v := range notifyRules {
+		cp[k] = v
+	}
+	return cp
+}
+
+// ImportNotifyData 覆盖式导入通知渠道与规则，并持久化写入文件
+func ImportNotifyData(channels []NotifyChannel, rules map[string]TaskNotifyRule) {
+	notifyMu.Lock()
+	defer notifyMu.Unlock()
+
+	// 导入渠道并重新计算自增 ID 序列
+	notifyChannels = make([]NotifyChannel, len(channels))
+	copy(notifyChannels, channels)
+	notifyIDSeq = 0
+	for _, c := range notifyChannels {
+		if c.ID > notifyIDSeq {
+			notifyIDSeq = c.ID
+		}
+	}
+	saveNotifyChannels()
+
+	// 导入任务通知规则
+	notifyRules = make(map[string]TaskNotifyRule)
+	for k, v := range rules {
+		notifyRules[k] = v
+	}
+	saveNotifyRules()
+}
