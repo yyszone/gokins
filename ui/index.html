@@ -209,6 +209,14 @@
                                     <select v-if="param.type === 'Choice'" v-model="runParams[param.name]" class="bf-input">
                                         <option v-for="opt in param.choices" :key="opt" :value="opt">{{ opt }}</option>
                                     </select>
+                                    <!-- ★ 新增：Environment 类型的运行期编辑框 -->
+                                    <textarea 
+                                        v-else-if="param.type === 'Environment'" 
+                                        v-model="runParams[param.name]" 
+                                        rows="3" 
+                                        class="bf-input bf-textarea font-mono text-xs" 
+                                        placeholder="KEY=VALUE">
+                                    </textarea>
                                     <input v-else type="text" v-model="runParams[param.name]" class="bf-input">
                                 </div>
                             </div>
@@ -309,23 +317,38 @@
                         <div class="editor-block-head flex justify-between items-center mb-2">
                             <span class="font-bold text-sm text-gray-700">🧩 参数配置</span>
                             <button @click="editForm.parameters.push({type:'String'})" class="bf-btn bf-btn-soft text-xs">+ 添加参数</button>
-                        </div> <!-- ★ 确保这里闭合了 -->
+                        </div>
 
                         <div v-for="(p, idx) in editForm.parameters" :key="idx" class="param-card">
                             <button @click="editForm.parameters.splice(idx,1)" class="param-delete">✕ 删除</button>
                             <div class="flex gap-2 mb-2 pr-10">
+                                <!-- ★ 关键修复：在这里加上了 Environment 选项 -->
                                 <select v-model="p.type" class="bf-input bf-input-small">
                                     <option value="String">String</option>
                                     <option value="Choice">Choice</option>
+                                    <option value="Environment">Environment</option>
                                 </select>
-                                <input v-model="p.name" placeholder="参数名" class="bf-input flex-1">
+                                <input v-model="p.name" placeholder="参数名 (如: ENV_VARS)" class="bf-input flex-1">
                             </div>
                             <input v-model="p.description" placeholder="参数描述" class="bf-input mb-2">
+                            
+                            <!-- 1. String 类型输入框 -->
                             <input v-if="p.type==='String'" v-model="p.default_value" placeholder="默认值" class="bf-input">
+                            
+                            <!-- 2. Choice 类型输入框 -->
                             <input v-if="p.type==='Choice'" v-model="p._choiceStr" placeholder="选项(逗号分隔)" class="bf-input">
+                            
+                            <!-- 3. Environment 类型多行环境变量输入框 -->
+                            <textarea 
+                                v-if="p.type==='Environment'" 
+                                v-model="p.default_value" 
+                                rows="3" 
+                                placeholder="环境变量 (每行一条 KEY=VALUE)&#10;SYNOLOGY_ACCESS_KEY=xxx&#10;SYNOLOGY_SECRET=yyy" 
+                                class="bf-input bf-textarea font-mono text-xs">
+                            </textarea>
                         </div>
                     </div>
-
+                    
                     <!-- DAG 任务编辑模块 -->
                     <div class="editor-block" v-if="editForm.dag_tasks.length > 0 || showDagEditor">
                         <div class="flex justify-between items-center mb-2">

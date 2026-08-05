@@ -96,10 +96,11 @@ func Execute(job models.Job, params map[string]string) {
 			Status:    "RUNNING",
 			LogFile:   logFileName,
 		})
+		
 		notify.Dispatch(job.JobName, buildID, notify.EventStart, "") // ★ 任务开始通知
 		store.RecordBuildStart(job.JobName)    
 
-		// ── Context & 取消 (替换原来的 ctx, cancel := context.WithCancel...) ─────────
+		// ── Context & 取消 ──────────────────────────────────────────
 		var ctx context.Context
 		var cancel context.CancelFunc
 		timeoutMins := store.GetJobTimeout(job.JobName)
@@ -121,6 +122,45 @@ func Execute(job models.Job, params map[string]string) {
 			cancel()
 		}()
 
+		// ── ★ 1. 深度解析参数 (自动解包 Environment 类型的多行 KEY=VALUE) ───
+		envMap := make(map[string]string)
+
+		// A. 遍历 Job 配置的 Parameters
+		for _, p := range job.Parameters {
+			val, exists := params[p.Name]
+			if !exists || val == "" {
+				val = p.DefaultValue
+			}
+
+			// 如果是 Environment 类型，按行拆解 KEY=VALUE
+			if p.Type == "Environment" {
+				lines := strings.Split(val, "\n")
+				for _, line := range lines {
+					line = strings.TrimSpace(line)
+					if line == "" || strings.HasPrefix(line, "#") {
+						continue // 过滤空行与 # 开头的注释
+					}
+					parts := strings.SplitN(line, "=", 2)
+					if len(parts) == 2 {
+						k := strings.TrimSpace(parts[0])
+						v := strings.TrimSpace(parts[1])
+						if k != "" {
+							envMap[k] = v // 提炼为独立的键值对
+						}
+					}
+				}
+			} else {
+				envMap[p.Name] = val
+			}
+		}
+
+		// B. 补全运行时额外传入但不在 Job.Parameters 列表中的自定义参数
+		for k, v := range params {
+			if _, exists := envMap[k]; !exists {
+				envMap[k] = v
+			}
+		}
+
 		// ── 公共环境变量构造 ──────────────────────────────────────────
 		buildEnv := func() []string {
 			gokinsURL := fmt.Sprintf("http://localhost:%s", os.Getenv("GOKINS_PORT"))
@@ -139,7 +179,9 @@ func Execute(job models.Job, params map[string]string) {
 			}
 			env = append(env, fmt.Sprintf("GOKINS_USER=%s", user))
 			env = append(env, fmt.Sprintf("GOKINS_PASS=%s", pass))
-			for k, v := range params {
+
+			// ★ 注入解包后的全部环境变量（含 Environment 类型拆解出来的 KEY=VALUE）
+			for k, v := range envMap {
 				env = append(env, fmt.Sprintf("%s=%s", k, v))
 			}
 			return env
@@ -155,7 +197,9 @@ func Execute(job models.Job, params map[string]string) {
 			// 单个子任务执行函数（由 dag.go 的 executeDAG 并发调用）
 			executeSingleTask := func(ctx context.Context, task models.DagTask) error {
 				script := strings.Join(task.Script, "\n")
-				for k, v := range params {
+				
+				// ★ 对 DAG 子任务脚本中的 ${KEY} 进行全量替换
+				for k, v := range envMap {
 					script = strings.ReplaceAll(script, fmt.Sprintf("${%s}", k), v)
 				}
 
@@ -231,7 +275,9 @@ func Execute(job models.Job, params map[string]string) {
 		} else {
 			// ════ 普通 Shell 模式 ══════════════════════════════════════
 			script := strings.Join(job.ExecuteShell, "\n")
-			for k, v := range params {
+			
+			// ★ 对普通 Shell 脚本中的 ${KEY} 进行全量替换
+			for k, v := range envMap {
 				script = strings.ReplaceAll(script, fmt.Sprintf("${%s}", k), v)
 			}
 
@@ -297,7 +343,7 @@ func Execute(job models.Job, params map[string]string) {
 			execErr = cmd.Wait()
 		}
 
-		// ── 统一写最终状态 + 触发通知 (替换原 execErr != nil 判定块) ─────────────────
+		// ── 统一写最终状态 + 触发通知 ─────────────────────────────────
 		endTime := time.Now().Unix()
 		if execErr != nil {
 			if ctx.Err() == context.Canceled {
@@ -320,6 +366,7 @@ func Execute(job models.Job, params map[string]string) {
 		}
 	}()
 }
+
 
 // readLogTail 读取日志文件最后 n 行，用作失败通知的详情摘要
 func readLogTail(logFile string, n int) string {
