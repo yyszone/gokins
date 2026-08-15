@@ -17,6 +17,7 @@ func handleNotifyMeta(w http.ResponseWriter, r *http.Request) {
             {"value": "email",    "label": "邮箱 (QQ/163/企业)"},
             {"value": "wecom",    "label": "企业微信机器人"},
             {"value": "webhook",  "label": "Webhook (飞书/自定义)"},
+            {"value": "form_api", "label": "Form API (notify.yysresume)"},
         },
         "events": []map[string]string{
             {"value": "start",            "label": "🚀 任务开始"},

@@ -385,7 +385,27 @@
                     <span class="form-hint" v-pre>变量：{{.Title}} {{.Content}} {{.Event}} {{.JobName}} {{.BuildID}}</span>
                 </div>
             </template>
-
+            <!-- Form API (自定义 Form 表单提交) -->
+            <template v-if="editCh.type === 'form_api'">
+                <div class="form-row">
+                    <label class="form-label">API URL *</label>
+                    <input v-model="cfg.url" class="bf-input" placeholder="https://notify.yysresume.work/api/send">
+                </div>
+                <div class="form-row">
+                    <label class="form-label">Project 名称</label>
+                    <input v-model="cfg.project" class="bf-input" placeholder="gokins">
+                </div>
+                <div class="form-row">
+                    <label class="form-label">TTL (秒)</label>
+                    <input v-model="cfg.ttl" class="bf-input" placeholder="3600">
+                </div>
+                <div class="form-row">
+                    <label class="form-label">自定义主机地址/IP (可选，留空自动从系统的服务器设置获取)</label>
+                    <input v-model="cfg.server_url" class="bf-input" placeholder="http://192.168.31.166:8080">
+                    <span class="form-hint">用于生成卡片中的点击跳转链接：http://192.168.31.166:8080/任务名</span>
+                </div>
+            </template>
+            
             <!-- 启用开关 -->
             <div class="form-row">
                 <label class="form-label">状态</label>
@@ -738,10 +758,10 @@ createApp({
 
         // ── 工具 ──────────────────────────────────────────────────
         typeIcon(t) {
-            return { dingtalk:'🔔', email:'📧', wecom:'💬', webhook:'🔗' }[t] || '📡';
+            return { dingtalk:'🔔', email:'📧', wecom:'💬', webhook:'🔗' , form_api:'🚀'}[t] || '📡';
         },
         typeLabel(t) {
-            return { dingtalk:'钉钉机器人', email:'邮箱', wecom:'企业微信', webhook:'Webhook' }[t] || t;
+            return { dingtalk:'钉钉机器人', email:'邮箱', wecom:'企业微信', webhook:'Webhook' , form_api:'Form API Notification'}[t] || t;
         },
         channelMeta(ch) {
             try {

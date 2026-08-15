@@ -8,12 +8,22 @@ import (
 	"strings"
 )
 
-var sessionToken = mustGenToken()
+// 从本地 session.key 文件读取 Token，不存在则生成并写入，保证服务重启后 Token 不变
+var sessionToken = getOrGenSessionToken()
 
-func mustGenToken() string {
+func getOrGenSessionToken() string {
+	tokenFile := "session.key"
+	// 1. 尝试从本地文件读取已有的 Token
+	if data, err := os.ReadFile(tokenFile); err == nil && len(data) == 32 {
+		return string(data)
+	}
+
+	// 2. 如果文件不存在或格式不正确，重新生成并写入本地保存
 	b := make([]byte, 16)
 	rand.Read(b)
-	return hex.EncodeToString(b)
+	token := hex.EncodeToString(b)
+	_ = os.WriteFile(tokenFile, []byte(token), 0600)
+	return token
 }
 
 func BasicAuth(next http.Handler) http.Handler {
@@ -38,12 +48,12 @@ func BasicAuth(next http.Handler) http.Handler {
 		// 3. 检查 HTTP Basic Auth (API 请求或初次登录)
 		u, p, ok := r.BasicAuth()
 		if ok && u == user && p == pass {
-			// 认证通过 -> 写 Cookie 并放行
+			// 认证通过 -> 写永久 Cookie 并放行
 			http.SetCookie(w, &http.Cookie{
 				Name:     "gokins_session",
 				Value:    sessionToken,
 				Path:     "/",
-				MaxAge:   86400,
+				MaxAge:   86400 * 365 * 10, // ★ 设置为 10 年（相当于永久登录）
 				HttpOnly: true,
 				SameSite: http.SameSiteLaxMode,
 			})
@@ -51,14 +61,13 @@ func BasicAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		// 4. 重点：如果没有认证
-		// 如果访问的是根路径 "/"，直接重定向到 "/login"
-		if r.URL.Path == "/" {
+		// 4. 如果未认证：所有非 API 请求重定向到 "/login"
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			http.Redirect(w, r, "/login", http.StatusFound)
 			return
 		}
 
-		// 如果是其他 API 请求，返回 401 (不带 WWW-Authenticate Header)
+		// 如果是 API 请求，返回 401
 		w.WriteHeader(http.StatusUnauthorized)
 		w.Write([]byte("Unauthorized"))
 	})

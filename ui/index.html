@@ -500,8 +500,20 @@
                     return Math.max(1, Math.ceil((this.jobDetail?.history.length || 0) / 20));
                 }
             },
-            mounted() {
-                this.loadData();
+            async mounted() {
+                // 监听浏览器前进后退按钮
+                window.addEventListener('popstate', this.handlePopState);
+
+                // 检查当前 URL 路径是否是二级任务路径
+                const rawPath = window.location.pathname.slice(1); // 截掉 leading slash
+                const pathName = decodeURIComponent(rawPath);
+                const systemPages = ['login', 'settings', 'notify', ''];
+
+                if (pathName && !systemPages.includes(pathName)) {
+                    await this.goToDetail(pathName, false); // 第二个参数表示不重新 pushState
+                } else {
+                    await this.loadData();
+                }
                 // 页面轮询任务列表
                 this.pollTimer = setInterval(this.loadData, 2000);
                 // 实时更新当前时间计算运行时长
@@ -522,6 +534,15 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                 handlePopState() {
+                    const pathName = decodeURIComponent(window.location.pathname.slice(1));
+                    const systemPages = ['login', 'settings', 'notify', ''];
+                    if (pathName && !systemPages.includes(pathName)) {
+                        this.goToDetail(pathName, false);
+                    } else {
+                        this.goHome(false);
+                    }
+                },
                 // 触发隐藏的 file 选择器
                 triggerSingleImport() {
                     this.$refs.singleImportFile.click();
@@ -822,8 +843,8 @@
                 },
 
                 // 导航控制
-                goHome() {
-                    document.title = 'Gokins - Butterfly'; // 默认标题
+                goHome(push = true) {
+                    document.title = 'Gokins - Butterfly';
                     this.currentView = 'list';
                     this.activeJobName = '';
                     this.jobDetail = null;
@@ -831,19 +852,27 @@
                     this.logContent = '';
                     this.isTerminalMaximized = false;
                     this.clearLogPoll();
+                    
+                    if (push && window.location.pathname !== '/') {
+                        history.pushState(null, '', '/');
+                    }
                     this.loadData();
                 },
 
-                async goToDetail(name) {
+                async goToDetail(name, push = true) {
                     this.activeJobName = name;
-                    document.title = `${name}_Gokins`;    // ★ 新增：修改浏览器标题
+                    document.title = `${name}_Gokins`;
                     this.currentView = 'detail';
                     this.showRunPanel = false;
                     this.historyPage = 1;
                     this.isTerminalMaximized = false;
                     this.clearLogPoll();
-                    await this.loadData();
 
+                    if (push && window.location.pathname !== '/' + name) {
+                        history.pushState({ jobName: name }, '', '/' + encodeURIComponent(name));
+                    }
+
+                    await this.loadData();
                     if (this.jobDetail?.history.length > 0) {
                         this.selectLog(this.jobDetail.history[0].build_id);
                     }

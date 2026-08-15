@@ -12,5 +12,12 @@
     "type": "email",
     "config": "{\"host\":\"smtp.qq.com\",\"port\":\"465\",\"user\":\"534640040@qq.com\",\"pass\":\"ynzhvblnwbxgcbcf\",\"to\":\"534640040@qq.com\",\"from_name\":\"Gokins CI\",\"webhook\":\"\",\"secret\":\"\"}",
     "enabled": true
+  },
+  {
+    "id": 3,
+    "name": "notify-api",
+    "type": "form_api",
+    "config": "{\"webhook\":\"\",\"secret\":\"\",\"url\":\"https://notify.yysresume.work/api/send\",\"project\":\"gokins\",\"ttl\":\"172800\",\"server_url\":\"http://localhost:8081\"}",
+    "enabled": true
   }
 ]

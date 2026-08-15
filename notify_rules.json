@@ -2,7 +2,7 @@
   "测试通知": {
     "job_name": "测试通知",
     "channel_ids": [
-      1
+      3
     ],
     "events": [
       "failure"

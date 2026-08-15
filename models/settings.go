@@ -10,4 +10,6 @@ type Settings struct {
 	TimeoutPerJob map[string]int `json:"timeout_per_job"`
 	// 新增：全局默认超时时间（分钟），0 = 不限
 	GlobalTimeout int `json:"global_timeout"`
+	ServerURL        string         `json:"server_url"` // 新增：服务器外网/内网访问地址 (例如 http://192.168.31.166:8080)
+	
 }

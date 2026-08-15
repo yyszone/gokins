@@ -8,6 +8,7 @@ import (
     "gokins/notify/email"
     "gokins/notify/wecom"
     "gokins/notify/webhook"
+    "gokins/notify/form_api" 
     "gokins/store"
     "log"
     "strings"
@@ -115,7 +116,13 @@ func buildNotifier(ch store.NotifyChannel) (ntypes.Notifier, error) {
         var c webhook.Config
         json.Unmarshal([]byte(ch.Config), &c)
         return &webhook.Notifier{Cfg: c}, nil
+    
+    case "form_api": // ★ 2. 补上 form_api 的分支
+        var c form_api.Config
+        json.Unmarshal([]byte(ch.Config), &c)
+        return &form_api.Notifier{Cfg: c}, nil
     }
+
     return nil, fmt.Errorf("unknown channel type: %s", ch.Type)
 }
 

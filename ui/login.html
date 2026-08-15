@@ -2,18 +2,23 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Gokins - Login</title>
     <link rel="stylesheet" href="/assets/style.css">
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="/assets/mobile.css">
+    <script src="/assets/vue.global.js"></script>
+    <script src="/assets/tailwindcss.js"></script>
     <script src="/assets/auth.js"></script>
     <link rel="icon" type="image/png" href="/assets/gokins.png">
-
+    <style>
+        /* 移动端输入框防自动放大 */
+        input { font-size: 16px !important; }
+    </style>
 </head>
-<body class="flex items-center justify-center h-screen bg-slate-100">
-    <div id="app" class="w-full max-w-md p-8">
-        <div class="bf-card p-10 flex flex-col items-center">
-            <div class="brand mb-8 scale-150">
+<body class="flex items-center justify-center min-h-screen bg-slate-100 p-4">
+    <div id="app" class="w-full max-w-md">
+        <div class="bf-card p-6 sm:p-10 flex flex-col items-center shadow-lg">
+            <div class="brand mb-6 sm:mb-8 scale-125 sm:scale-150">
                 <span class="brand-emoji">🦋</span>
                 <span>Gokins</span>
             </div>
@@ -32,12 +37,12 @@
                     {{ error }}
                 </div>
 
-                <button @click="doLogin" :disabled="loading" class="bf-btn bf-btn-primary w-full py-4 text-lg">
+                <button @click="doLogin" :disabled="loading" class="bf-btn bf-btn-primary w-full py-3.5 text-base sm:text-lg">
                     {{ loading ? '验证中...' : '登 录' }}
                 </button>
             </div>
             
-            <p class="mt-8 text-xs text-gray-400">
+            <p class="mt-6 sm:mt-8 text-xs text-gray-400 text-center">
                 默认凭据请查看系统环境变量配置
             </p>
         </div>
@@ -61,7 +66,6 @@
                     this.error = '';
                     
                     try {
-                        // 临时存储尝试登录
                         const token = btoa(`${this.user}:${this.pass}`);
                         const res = await fetch('/api/jobs', {
                             headers: { 'Authorization': `Basic ${token}` }

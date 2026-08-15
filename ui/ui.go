@@ -11,6 +11,7 @@ import (
 
 var UI embed.FS
 
+
 func RegisterRoutes(mux *http.ServeMux) {
 	// 映射静态资源
 	assetsFs, _ := fs.Sub(UI, "assets")
@@ -23,23 +24,24 @@ func RegisterRoutes(mux *http.ServeMux) {
 		w.Write(b)
 	})
 
-	// 映射首页
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		b, _ := UI.ReadFile("index.html")
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(b)
-	})
-	// 设置
+	// 映射设置
 	mux.HandleFunc("/settings", func(w http.ResponseWriter, r *http.Request) {
 		b, _ := UI.ReadFile("settings.html")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(b)
 	})
-	    // ★ 新增通知页
-    mux.HandleFunc("/notify", func(w http.ResponseWriter, r *http.Request) {
-        b, _ := UI.ReadFile("notify.html")
-        w.Header().Set("Content-Type", "text/html; charset=utf-8")
-        w.Write(b)
-    })
 
+	// 映射通知页
+	mux.HandleFunc("/notify", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := UI.ReadFile("notify.html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(b)
+	})
+
+	// 映射首页及所有二级任务 URL (例如 /获取电脑信息)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := UI.ReadFile("index.html")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(b)
+	})
 }
