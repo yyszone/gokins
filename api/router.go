@@ -14,6 +14,7 @@ import (
 	"github.com/robfig/cron/v3"
 	"time"
 	"strings"
+	"fmt"
 )
 
 func RegisterRoutes(mux *http.ServeMux) {
@@ -240,16 +241,43 @@ func handleGetJobDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleRun(w http.ResponseWriter, r *http.Request) {
+	// 🌟 1. 允许跨域（解决浏览器 fetch 报 Failed to fetch）
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	w.Header().Set("Access-Control-Allow-Methods", "POST, GET, OPTIONS")
+	w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+	if r.Method == http.MethodOptions {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	var req struct {
 		JobName string            `json:"job_name"`
 		Params  map[string]string `json:"params"`
 	}
-	json.NewDecoder(r.Body).Decode(&req)
+
+	// 🌟 2. 兼容 GET 请求直接触发（例如直接在浏览器打开：/api/run?job_name=xxx&ACTION=resume&TARGET_IP=192.168.31.182）
+	if r.Method == http.MethodGet {
+		req.JobName = r.URL.Query().Get("job_name")
+		req.Params = make(map[string]string)
+		for k, v := range r.URL.Query() {
+			if k != "job_name" && len(v) > 0 {
+				req.Params[k] = v[0]
+			}
+		}
+	} else {
+		// 常规 POST JSON 解析
+		json.NewDecoder(r.Body).Decode(&req)
+	}
+
 	job := store.GetJob(req.JobName)
 	if job != nil {
 		go runner.Execute(*job, req.Params)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Write([]byte(fmt.Sprintf(`{"ok":true,"msg":"任务 [%s] 已成功触发"}`, req.JobName)))
+		return
 	}
-	w.WriteHeader(http.StatusOK)
+
+	http.Error(w, "Job not found", http.StatusNotFound)
 }
 
 func handleStop(w http.ResponseWriter, r *http.Request) {
