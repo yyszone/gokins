@@ -534,6 +534,44 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                updateTitle() {
+                        if (this.currentView !== 'detail' || !this.activeJobName) {
+                            if (document.title !== 'Gokins - Butterfly') {
+                                document.title = 'Gokins - Butterfly';
+                            }
+                            return;
+                        }
+
+                        let prefix = '';
+                        if (this.jobDetail) {
+                            if (this.jobDetail.is_running) {
+                                prefix = '🔄 ';
+                            } else if (this.jobDetail.history && this.jobDetail.history.length > 0) {
+                                const status = this.jobDetail.history[0].status;
+                                switch (status) {
+                                    case 'FAILED':
+                                        prefix = '❌ ';
+                                        break;
+                                    case 'SUCCESS':
+                                        prefix = '✅ ';
+                                        break;
+                                    case 'TIMEOUT':
+                                        prefix = '⏰ ';
+                                        break;
+                                    case 'ABORTED':
+                                        prefix = '🛑 ';
+                                        break;
+                                    default:
+                                        prefix = '';
+                                }
+                            }
+                        }
+
+                        const targetTitle = `${prefix}${this.activeJobName}_Gokins`;
+                        if (document.title !== targetTitle) {
+                            document.title = targetTitle;
+                        }
+                    },
                  handlePopState() {
                     const pathName = decodeURIComponent(window.location.pathname.slice(1));
                     const systemPages = ['login', 'settings', 'notify', ''];
@@ -836,6 +874,7 @@
                             this.jobs = await res.json() || [];
                         } else if (this.currentView === 'detail') {
                             this.jobDetail = await res.json();
+                            this.updateTitle(); // 👈 新增：数据更新后同步更新标签标题
                         }
                     } catch (e) {
                         console.error("加载数据失败", e);
@@ -844,7 +883,7 @@
 
                 // 导航控制
                 goHome(push = true) {
-                    document.title = 'Gokins - Butterfly';
+                    // document.title = 'Gokins - Butterfly';
                     this.currentView = 'list';
                     this.activeJobName = '';
                     this.jobDetail = null;
@@ -852,7 +891,7 @@
                     this.logContent = '';
                     this.isTerminalMaximized = false;
                     this.clearLogPoll();
-                    
+                    this.updateTitle(); // 👈 替换原有的 document.title = 'Gokins - Butterfly'
                     if (push && window.location.pathname !== '/') {
                         history.pushState(null, '', '/');
                     }
@@ -861,7 +900,7 @@
 
                 async goToDetail(name, push = true) {
                     this.activeJobName = name;
-                    document.title = `${name}_Gokins`;
+                    this.updateTitle(); // 👈 替换原有的 document.title = `${name}_Gokins`
                     this.currentView = 'detail';
                     this.showRunPanel = false;
                     this.historyPage = 1;
@@ -1049,7 +1088,7 @@
                      // 如果是在详情页改了名，把当前活跃任务名更新为新名字，防止后台轮询 404
                     if (this.currentView === 'detail' && this.editForm.old_job_name !== this.editForm.job_name) {
                         this.activeJobName = this.editForm.job_name;
-                        document.title = `${this.activeJobName}_Gokins`; 
+                        this.updateTitle(); // 👈 替换原有的 document.title = `${this.activeJobName}_Gokins`
                     } 
                     
                     this.loadData();
