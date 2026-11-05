@@ -52,14 +52,14 @@ func (s *safeLogWriter) WriteLine(prefix, content string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.file.WriteString(fmt.Sprintf("[%s] %s\n", prefix, content))
-	s.file.Sync()
+	// s.file.Sync()
 }
 
 func (s *safeLogWriter) WriteRaw(data []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.file.Write(data)
-	s.file.Sync()
+	// s.file.Sync()
 }
 
 
@@ -301,7 +301,7 @@ func Execute(job models.Job, params map[string]string) {
 			stderrPipe, _ := cmd.StderrPipe()
 
 			logFile.WriteString(fmt.Sprintf("=== 📜 执行命令 ===\n%s\n===================\n\n", script))
-			logFile.Sync()
+			// logFile.Sync()
 
 			if err := cmd.Start(); err != nil {
 				logFile.WriteString(fmt.Sprintf("\n=== ❌ 启动失败: %v ===", err))
@@ -329,7 +329,7 @@ func Execute(job models.Job, params map[string]string) {
 					n, err := r.Read(buf)
 					if n > 0 {
 						logFile.Write(buf[:n])
-						logFile.Sync()
+						// logFile.Sync()
 					}
 					if err != nil {
 						break
