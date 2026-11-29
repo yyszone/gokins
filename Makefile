@@ -6,24 +6,36 @@ FLAGS   := -X gokins/version.BuildDate=$(DATE) \
            -X gokins/version.CommitCount=$(COUNT) \
            -X 'gokins/version.GitMessage=$(MSG)'
 
-# 默认目标：直接 make 就行
+# 默认目标：直接 make 编译本机架构
 .PHONY: build
 build:
 	go build -ldflags "$(FLAGS)" -o gokins .
 
-# 新增：同时编译 本机架构 + arm64 架构
+# 编译：本机架构 + Linux arm64
 .PHONY: build-all
 build-all: build build-arm64
 
-# 新增：单独编译 Linux arm64 版本（给你的服务器用）
+# 单独编译 Linux arm64 版本（服务器用）
 .PHONY: build-arm64
 build-arm64:
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(FLAGS)" -o gokins-arm64 .
 
+# 新增：编译 Windows amd64 (x86_64) 版本
+.PHONY: build-windows-amd64
+build-windows-amd64:
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "$(FLAGS)" -o gokins-windows-amd64.exe .
 
-# 顺便加个快速运行
+# 新增：编译 Windows arm64 版本
+.PHONY: build-windows-arm64
+build-windows-arm64:
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -ldflags "$(FLAGS)" -o gokins-windows-arm64.exe .
+
+# 新增：一键全平台交叉编译（Linux 本机/arm64 + Windows amd64/arm64）
+.PHONY: build-all-platforms
+build-all-platforms: build build-arm64 build-windows-amd64 build-windows-arm64
+
+# 快速运行
 .PHONY: run
 run: build
 	./gokins
-
 

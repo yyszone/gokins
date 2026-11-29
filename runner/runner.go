@@ -5,8 +5,8 @@ import (
 	"context"
 	"fmt"
 	"gokins/models"
+	"gokins/notify"
 	"gokins/store"
-	"gokins/notify"   
 	"io"
 	"os"
 	"os/exec"
@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -62,7 +61,6 @@ func (s *safeLogWriter) WriteRaw(data []byte) {
 	// s.file.Sync()
 }
 
-
 // Execute 异步执行，同名任务自动排队
 func Execute(job models.Job, params map[string]string) {
 	go func() {
@@ -96,9 +94,9 @@ func Execute(job models.Job, params map[string]string) {
 			Status:    "RUNNING",
 			LogFile:   logFileName,
 		})
-		
+
 		notify.Dispatch(job.JobName, buildID, notify.EventStart, "") // ★ 任务开始通知
-		store.RecordBuildStart(job.JobName)    
+		store.RecordBuildStart(job.JobName)
 
 		// ── Context & 取消 ──────────────────────────────────────────
 		var ctx context.Context
@@ -197,7 +195,7 @@ func Execute(job models.Job, params map[string]string) {
 			// 单个子任务执行函数（由 dag.go 的 executeDAG 并发调用）
 			executeSingleTask := func(ctx context.Context, task models.DagTask) error {
 				script := strings.Join(task.Script, "\n")
-				
+
 				// ★ 对 DAG 子任务脚本中的 ${KEY} 进行全量替换
 				for k, v := range envMap {
 					script = strings.ReplaceAll(script, fmt.Sprintf("${%s}", k), v)
@@ -213,7 +211,7 @@ func Execute(job models.Job, params map[string]string) {
 					cmd = exec.CommandContext(ctx, "cmd.exe", "/C", tmpBat)
 				} else {
 					cmd = exec.CommandContext(ctx, "bash", "-c", script)
-					cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+					configureProcessGroup(cmd)
 				}
 				cmd.Env = buildEnv()
 
@@ -227,12 +225,7 @@ func Execute(job models.Job, params map[string]string) {
 				go func(p *os.Process) {
 					<-ctx.Done() // 阻塞等待中断信号
 					if p != nil {
-						if runtime.GOOS == "windows" {
-							exec.Command("taskkill", "/T", "/F", "/PID", fmt.Sprint(p.Pid)).Run()
-						} else {
-							// 注意 p.Pid 前面的负号！这代表杀死整个进程组(Process Group)
-							syscall.Kill(-p.Pid, syscall.SIGKILL)
-						}
+						killProcessTree(p)
 					}
 				}(cmd.Process)
 
@@ -275,7 +268,7 @@ func Execute(job models.Job, params map[string]string) {
 		} else {
 			// ════ 普通 Shell 模式 ══════════════════════════════════════
 			script := strings.Join(job.ExecuteShell, "\n")
-			
+
 			// ★ 对普通 Shell 脚本中的 ${KEY} 进行全量替换
 			for k, v := range envMap {
 				script = strings.ReplaceAll(script, fmt.Sprintf("${%s}", k), v)
@@ -289,7 +282,7 @@ func Execute(job models.Job, params map[string]string) {
 				cmd = exec.CommandContext(ctx, "cmd.exe", "/C", tmpBat)
 			} else {
 				cmd = exec.CommandContext(ctx, "bash", "-c", script)
-				cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+				configureProcessGroup(cmd)
 			}
 			cmd.Env = buildEnv()
 
@@ -312,11 +305,7 @@ func Execute(job models.Job, params map[string]string) {
 			go func(p *os.Process) {
 				<-ctx.Done()
 				if p != nil {
-					if runtime.GOOS == "windows" {
-						exec.Command("taskkill", "/T", "/F", "/PID", fmt.Sprint(p.Pid)).Run()
-					} else {
-						syscall.Kill(-p.Pid, syscall.SIGKILL) // 负号强杀进程树
-					}
+					killProcessTree(p)
 				}
 			}(cmd.Process)
 
@@ -367,18 +356,17 @@ func Execute(job models.Job, params map[string]string) {
 	}()
 }
 
-
 // readLogTail 读取日志文件最后 n 行，用作失败通知的详情摘要
 func readLogTail(logFile string, n int) string {
-    data, err := os.ReadFile(logFile)
-    if err != nil {
-        return ""
-    }
-    lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-    if len(lines) <= n {
-        return strings.Join(lines, "\n")
-    }
-    return strings.Join(lines[len(lines)-n:], "\n")
+	data, err := os.ReadFile(logFile)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) <= n {
+		return strings.Join(lines, "\n")
+	}
+	return strings.Join(lines[len(lines)-n:], "\n")
 }
 
 func Stop(jobName string) {
@@ -409,7 +397,7 @@ func IsRunning(jobName string) bool {
 }
 
 // ReadLog 带 LRU 缓存的全量读取（供历史 build 查询）
-func ReadLog(jobName string, buildID int, full bool) string { 
+func ReadLog(jobName string, buildID int, full bool) string {
 	record := store.GetRecord(jobName, buildID)
 	if record == nil || record.LogFile == "" {
 		return "暂无日志或日志文件丢失"
@@ -420,13 +408,13 @@ func ReadLog(jobName string, buildID int, full bool) string {
 		return "无法读取日志文件"
 	}
 
-    // --- 这里是你的报错点 ---
+	// --- 这里是你的报错点 ---
 	size := stat.Size()
 	start := int64(0)
 	if !full && size > 1024*100 { // 这里使用了 full
 		start = size - 1024*100
 	}
-    // -----------------------
+	// -----------------------
 
 	file, err := os.Open(record.LogFile)
 	if err != nil {
@@ -439,7 +427,7 @@ func ReadLog(jobName string, buildID int, full bool) string {
 	io.Copy(buf, file)
 	content := buf.String()
 
-    // 只有在截断模式下才加这个提示
+	// 只有在截断模式下才加这个提示
 	if !full && size > 1024*100 {
 		content = fmt.Sprintf("--- 📝 日志较长，已自动截断(仅显示末尾100KB)，点击上方 [查看全量] 按钮查看完整内容 ---\n\n%s", content)
 	}

@@ -10,7 +10,7 @@
 |------|------|
 | 零数据库依赖 | 数据全量存于本地 `jobs.json` / `history.json`，无需 MySQL / Redis |
 | 单文件部署 | 通过 `go:embed` 将前端打包进二进制，丢到服务器直接运行 |
-| 跨平台执行 | Linux 自动使用 `bash`，Windows 自动生成 `.bat` 运行 |
+| 跨平台执行 | Linux/macOS 使用 Shell，Windows 使用 `.bat`；进程组管理按操作系统分别实现 |
 | 实时日志 | 强制注入 `PYTHONUNBUFFERED=1`，结合 I/O 管道实现毫秒级日志上屏 |
 | Jenkins 兼容 | 自动转译 `H * * * *` 轮询语法，修复 Python dict 格式问题 |
 | 参数化构建 | 支持 `String`（文本）和 `Choice`（下拉框）动态传参 |
@@ -36,17 +36,29 @@ go mod tidy
 go run main.go
 ```
 
-**编译为单一二进制**
+**跨平台编译**
+
+项目 Makefile 提供统一构建入口：
 
 ```bash
-# Linux
-GOOS=linux GOARCH=amd64 go build -o gokins main.go
+# Windows amd64
+make build-windows-amd64
 
-# Windows
-GOOS=windows GOARCH=amd64 go build -o gokins.exe main.go
+# 项目支持的全部平台
+make build-all
 ```
 
-将 `gokins` 文件上传到服务器，执行 `./gokins` 即可，无需任何额外依赖。
+如需手动编译：
+
+```bash
+# Linux amd64
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o gokins .
+
+# Windows amd64
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o gokins.exe .
+```
+
+将对应平台的二进制文件部署到目标系统即可。Windows 进程树终止使用系统自带的 `taskkill`；Linux/macOS 保留原生进程组管理。
 
 ---
 
