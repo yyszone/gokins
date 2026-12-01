@@ -40,6 +40,28 @@ func getJobLock(jobName string) *sync.Mutex {
 	v, _ := jobQueues.LoadOrStore(jobName, &sync.Mutex{})
 	return v.(*sync.Mutex)
 }
+// createTempBatch 创建 ASCII 文件名的 Windows 临时 BAT 文件。
+func createTempBatch(script string) (string, error) {
+    f, err := os.CreateTemp(os.TempDir(), "gokins-*.bat")
+    if err != nil {
+        return "", fmt.Errorf("创建临时 BAT 文件失败: %w", err)
+    }
+
+    path := f.Name()
+
+    if _, err := f.WriteString(script); err != nil {
+        f.Close()
+        os.Remove(path)
+        return "", err
+    }
+
+    if err := f.Close(); err != nil {
+        os.Remove(path)
+        return "", err
+    }
+
+    return path, nil
+}
 
 // safeLogWriter 并发安全的日志写入器，防止多个 DAG 子任务日志混叠
 type safeLogWriter struct {
@@ -205,10 +227,14 @@ func Execute(job models.Job, params map[string]string) {
 
 				var cmd *exec.Cmd
 				if runtime.GOOS == "windows" {
-					tmpBat := filepath.Join(os.TempDir(), fmt.Sprintf("%d_%s.bat", time.Now().UnixNano(), task.Name))
-					os.WriteFile(tmpBat, []byte(script), 0755)
+					tmpBat, err := createTempBatch(script)
+					if err != nil {
+						safeLog.WriteLine(task.Name, fmt.Sprintf("创建临时脚本失败: %v", err))
+						return err
+					}
+
 					defer os.Remove(tmpBat)
-					cmd = exec.CommandContext(ctx, "cmd.exe", "/C", tmpBat)
+					cmd = exec.CommandContext(ctx, "cmd.exe", "/D", "/C", tmpBat)
 				} else {
 					cmd = exec.CommandContext(ctx, "bash", "-c", script)
 					configureProcessGroup(cmd)
@@ -276,11 +302,16 @@ func Execute(job models.Job, params map[string]string) {
 
 			var cmd *exec.Cmd
 			if runtime.GOOS == "windows" {
-				tmpBat := filepath.Join(os.TempDir(), fmt.Sprintf("%d_%s.bat", time.Now().UnixNano(), job.JobName))
-				os.WriteFile(tmpBat, []byte(script), 0755)
+				tmpBat, err := createTempBatch(script)
+				if err != nil {
+					logFile.WriteString(fmt.Sprintf("创建临时脚本失败: %v", err))
+					store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix())
+					return
+				}
+
 				defer os.Remove(tmpBat)
-				cmd = exec.CommandContext(ctx, "cmd.exe", "/C", tmpBat)
-			} else {
+				cmd = exec.CommandContext(ctx, "cmd.exe", "/D", "/C", tmpBat)
+			} else  {
 				cmd = exec.CommandContext(ctx, "bash", "-c", script)
 				configureProcessGroup(cmd)
 			}
