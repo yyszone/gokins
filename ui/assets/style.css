@@ -1398,3 +1398,1450 @@ footer {
     color: #7c3aed !important; /* 飞书/通用紫 */
     font-weight: 700;
 }
+
+
+/* =========================================================
+   Gokins · Butterfly Shell Code Editor
+   Lightweight editor / Syntax highlighting / Responsive
+   ========================================================= */
+
+.shell-editor-wrapper {
+    --shell-bg: #101827;
+    --shell-panel: #172235;
+    --shell-border: rgba(148, 163, 184, .16);
+    --shell-text: #d8e2f0;
+    --shell-muted: #8292a8;
+    --shell-accent: #7dd3fc;
+
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-top: 18px;
+    overflow: hidden;
+    border: 1px solid var(--shell-border);
+    border-radius: 13px;
+    background: var(--shell-bg);
+    box-shadow: 0 8px 26px rgba(15, 23, 42, .09);
+    transition: border-color .18s ease, box-shadow .18s ease;
+}
+
+.shell-editor-wrapper:focus-within {
+    border-color: rgba(56, 189, 248, .48);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, .08);
+}
+
+.shell-editor-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 45px;
+    padding: 0 14px;
+    background: linear-gradient(110deg, #1c293e, #172235);
+    border-bottom: 1px solid var(--shell-border);
+}
+
+.shell-editor-heading-left,
+.shell-editor-heading-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.shell-editor-icon {
+    display: grid;
+    place-items: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 7px;
+    background: rgba(56, 189, 248, .12);
+    color: #7dd3fc;
+    font-size: 15px;
+}
+
+.shell-editor-title {
+    color: #e2eaf5;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .3px;
+}
+
+.shell-editor-language {
+    padding: 3px 7px;
+    border: 1px solid rgba(125, 211, 252, .22);
+    border-radius: 5px;
+    background: rgba(56, 189, 248, .08);
+    color: #7dd3fc;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: .8px;
+}
+
+.shell-editor-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: #9aabc0;
+    font-size: 11px;
+}
+
+.shell-status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 8px rgba(52, 211, 153, .5);
+}
+
+.shell-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 42px;
+    padding: 6px 10px;
+    background: #152034;
+    border-bottom: 1px solid var(--shell-border);
+}
+
+.shell-toolbar-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.shell-toolbar-right {
+    margin-left: auto;
+}
+
+.shell-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 28px;
+    padding: 0 9px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #a9b8cb;
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s;
+    white-space: nowrap;
+}
+
+.shell-tool-btn:hover {
+    border-color: rgba(148, 163, 184, .18);
+    background: rgba(148, 163, 184, .10);
+    color: #f1f5f9;
+}
+
+.shell-tool-btn:active {
+    transform: translateY(1px);
+}
+
+.shell-tool-btn > span {
+    font-size: 14px;
+}
+
+.shell-tool-active {
+    border-color: rgba(56, 189, 248, .25);
+    background: rgba(56, 189, 248, .12);
+    color: #7dd3fc;
+}
+
+.shell-tool-danger:hover {
+    border-color: rgba(248, 113, 113, .2);
+    background: rgba(248, 113, 113, .10);
+    color: #fca5a5;
+}
+
+.shell-tool-primary {
+    background: rgba(56, 189, 248, .12);
+    color: #7dd3fc;
+}
+
+.shell-tool-primary:hover {
+    background: rgba(56, 189, 248, .22);
+}
+
+.shell-toolbar-divider {
+    width: 1px;
+    height: 17px;
+    margin: 0 4px;
+    background: rgba(148, 163, 184, .2);
+}
+
+.shell-line-count {
+    padding: 0 7px;
+    color: #8495ac;
+    font-family: Consolas, monospace;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.shell-search-panel {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 40px 9px 12px;
+    background: #1b2a40;
+    border-bottom: 1px solid var(--shell-border);
+}
+
+.shell-search-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.shell-search-input {
+    flex: 1;
+    min-width: 60px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid rgba(148, 163, 184, .22);
+    border-radius: 6px;
+    outline: none;
+    background: #101827;
+    color: #e2e8f0;
+    font-size: 12px;
+}
+
+.shell-search-input:focus {
+    border-color: #38bdf8;
+}
+
+.shell-search-count {
+    color: #93a4ba;
+    font-size: 10px;
+    white-space: nowrap;
+}
+
+.shell-search-close {
+    position: absolute;
+    top: 9px;
+    right: 10px;
+    width: 25px;
+    height: 25px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: #9aabc0;
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.shell-search-close:hover {
+    background: rgba(248, 113, 113, .12);
+    color: #fca5a5;
+}
+
+/* 编辑器主体 */
+.shell-code-editor {
+    position: relative;
+    display: flex;
+    flex: 0 0 290px;
+    min-width: 0;
+    min-height: 180px;
+    overflow: hidden;
+    background: var(--shell-bg);
+    isolation: isolate;
+}
+
+.shell-line-gutter {
+    position: relative;
+    z-index: 3;
+    flex: 0 0 48px;
+    width: 48px;
+    height: 100%;
+    padding: 13px 0;
+    overflow: hidden;
+    border-right: 1px solid rgba(148, 163, 184, .10);
+    background: #121d2e;
+    color: #64748b;
+    text-align: right;
+    user-select: none;
+    pointer-events: none;
+}
+
+.shell-line-number {
+    height: 22px;
+    padding-right: 11px;
+    font: 12px/22px Consolas, "SFMono-Regular", monospace;
+    white-space: nowrap;
+}
+
+.shell-line-active {
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, .08);
+}
+
+.shell-highlight-layer,
+.shell-input-layer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 48px;
+    width: calc(100% - 48px);
+    height: 100%;
+    margin: 0;
+    padding: 13px 16px;
+    border: 0;
+    outline: none;
+    font-family: Consolas, "Cascadia Code", "SFMono-Regular", monospace;
+    font-size: 12.5px;
+    font-weight: 400;
+    line-height: 22px;
+    letter-spacing: 0;
+    tab-size: 4;
+    font-variant-ligatures: none;
+}
+
+.shell-highlight-layer {
+    z-index: 1;
+    overflow: hidden;
+    background: transparent;
+    color: #d8e2f0;
+    pointer-events: none;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+.shell-input-layer {
+    z-index: 2;
+    display: block;
+    overflow: auto;
+    resize: none;
+    background: transparent;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+    caret-color: #f8fafc;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, .35) transparent;
+}
+
+.shell-input-layer::placeholder {
+    color: #586a82;
+    -webkit-text-fill-color: #586a82;
+    opacity: .8;
+}
+
+.shell-input-layer::selection {
+    background: rgba(56, 189, 248, .35);
+    -webkit-text-fill-color: transparent;
+}
+
+.shell-highlight-layer {
+    scrollbar-width: none;
+}
+
+.shell-highlight-layer::-webkit-scrollbar {
+    display: none;
+}
+
+/* 语法高亮 */
+.shell-token-comment {
+    color: #71869e;
+    font-style: italic;
+}
+
+.shell-token-string {
+    color: #a5d6a7;
+}
+
+.shell-token-variable {
+    color: #fbbf24;
+}
+
+.shell-token-keyword {
+    color: #c4a7ff;
+}
+
+.shell-token-command {
+    color: #7dd3fc;
+}
+
+/* 自动换行 */
+.shell-highlight-wrap {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.shell-input-wrap {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.shell-code-editor-wrap .shell-highlight-layer {
+    right: 0;
+}
+
+.shell-code-editor-wrap .shell-input-layer {
+    right: 0;
+}
+
+/* 状态栏 */
+.shell-editor-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    min-height: 27px;
+    padding: 4px 12px;
+    border-top: 1px solid var(--shell-border);
+    background: #152034;
+    color: #8292a8;
+    font: 10px/1.5 Consolas, monospace;
+}
+
+/* 全屏编辑器 */
+.shell-editor-wrapper.shell-maximized {
+    position: fixed;
+    z-index: 10000;
+    inset: 12px;
+    width: auto;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border-radius: 12px;
+    box-shadow: 0 20px 80px rgba(0, 0, 0, .55);
+}
+
+.shell-maximized .shell-code-editor {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.shell-maximized .shell-editor-heading {
+    min-height: 50px;
+}
+
+.shell-maximized .shell-editor-footer {
+    min-height: 30px;
+}
+
+/* 减少动画开销 */
+@media (prefers-reduced-motion: reduce) {
+    .shell-editor-wrapper,
+    .shell-tool-btn {
+        transition: none;
+    }
+}
+
+/* =========================================================
+   Shell Editor - 显示修复
+   修复：编辑器消失、输入层被覆盖、高亮层错位、容器高度塌陷
+   ========================================================= */
+
+.shell-editor-wrapper {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 280px;
+    overflow: hidden;
+    isolation: isolate;
+    box-sizing: border-box;
+}
+
+.shell-editor-wrapper *,
+.shell-editor-wrapper *::before,
+.shell-editor-wrapper *::after {
+    box-sizing: border-box;
+}
+
+.shell-editor-heading {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex: 0 0 auto;
+    min-height: 46px;
+}
+
+.shell-toolbar {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    flex: 0 0 auto;
+    min-height: 42px;
+}
+
+.shell-toolbar-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+}
+
+.shell-toolbar-right {
+    margin-left: auto;
+}
+
+.shell-search-panel {
+    position: relative;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 0 0 auto;
+    min-width: 0;
+}
+
+.shell-search-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+}
+
+.shell-search-input {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+.editor-overlay-container.shell-code-editor {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    min-height: 240px;
+    height: 360px;
+    overflow: hidden;
+    background: #111827;
+    border: 1px solid rgba(148, 163, 184, .2);
+    border-radius: 0;
+    isolation: isolate;
+}
+
+.shell-line-gutter {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 54px;
+    padding: 14px 8px;
+    overflow: hidden;
+    text-align: right;
+    color: #64748b;
+    background: #0f172a;
+    border-right: 1px solid rgba(148, 163, 184, .16);
+    pointer-events: none;
+    user-select: none;
+}
+
+.shell-line-number {
+    height: 22px;
+    line-height: 22px;
+    font-family: Consolas, "Cascadia Code", monospace;
+    font-size: 13px;
+    white-space: nowrap;
+}
+
+.shell-line-number.shell-line-active {
+    color: #93c5fd;
+}
+
+.editor-overlay-pre.shell-highlight-layer {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 54px;
+    margin: 0;
+    padding: 14px 16px;
+    overflow: hidden;
+    color: #e2e8f0;
+    background: transparent;
+    border: 0;
+    font-family: Consolas, "Cascadia Code", "Courier New", monospace;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 22px;
+    letter-spacing: normal;
+    white-space: pre;
+    tab-size: 4;
+    pointer-events: none;
+}
+
+.editor-overlay-textarea.shell-input-layer {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 54px;
+    display: block;
+    width: calc(100% - 54px);
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 14px 16px;
+    resize: none;
+    overflow: auto;
+    border: 0;
+    outline: none;
+    border-radius: 0;
+    color: transparent;
+    caret-color: #f8fafc;
+    background: transparent;
+    font-family: Consolas, "Cascadia Code", "Courier New", monospace;
+    font-size: 13px;
+    font-weight: 400;
+    line-height: 22px;
+    letter-spacing: normal;
+    white-space: pre;
+    tab-size: 4;
+    -webkit-text-fill-color: transparent;
+}
+
+.editor-overlay-textarea.shell-input-layer::selection {
+    color: transparent;
+    background: rgba(59, 130, 246, .42);
+    -webkit-text-fill-color: transparent;
+}
+
+.shell-code-editor-wrap .shell-highlight-layer,
+.shell-code-editor-wrap .shell-input-layer {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+.shell-code-editor-wrap .shell-input-layer {
+    overflow-x: hidden;
+}
+
+.shell-token-comment {
+    color: #64748b;
+}
+
+.shell-token-string {
+    color: #a5d6a7;
+}
+
+.shell-token-variable {
+    color: #fbbf24;
+}
+
+.shell-token-keyword {
+    color: #c084fc;
+}
+
+.shell-token-command {
+    color: #60a5fa;
+}
+
+.shell-editor-footer {
+    position: relative;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 6px 12px;
+    font-size: 11px;
+}
+
+/* 全屏编辑器 */
+.shell-editor-wrapper.shell-maximized {
+    position: fixed;
+    z-index: 99999;
+    inset: 12px;
+    width: auto;
+    height: auto;
+    min-height: 0;
+    background: #111827;
+    border: 1px solid rgba(148, 163, 184, .3);
+    border-radius: 12px;
+    box-shadow: 0 20px 80px rgba(0, 0, 0, .55);
+}
+
+.shell-editor-wrapper.shell-maximized .editor-overlay-container {
+    height: auto;
+    min-height: 0;
+    flex: 1 1 auto;
+}
+
+/* 自动换行关闭 */
+.shell-editor-wrapper.shell-editor-wrap-off .shell-highlight-layer,
+.shell-editor-wrapper.shell-editor-wrap-off .shell-input-layer {
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+
+.shell-editor-wrapper.shell-editor-wrap-off .shell-input-layer {
+    overflow-x: auto;
+}
+
+/* 移动端 */
+@media (max-width: 768px) {
+    .editor-overlay-container.shell-code-editor {
+        height: 320px;
+        min-height: 220px;
+    }
+
+    .shell-editor-heading {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 8px;
+    }
+
+    .shell-toolbar {
+        align-items: flex-start;
+        padding: 8px;
+    }
+
+    .shell-editor-footer {
+        justify-content: flex-start;
+    }
+
+    .shell-editor-wrapper.shell-maximized {
+        inset: 5px;
+    }
+}
+/* ==========================================================
+   Shell 编辑器 - 输入文字可见性修复
+   ========================================================== */
+
+/* 输入层：直接显示正在编辑的文字 */
+.shell-code-editor .shell-input-layer {
+    color: #e2e8f0 !important;
+    -webkit-text-fill-color: #e2e8f0 !important;
+    caret-color: #ffffff !important;
+    opacity: 1 !important;
+    background: transparent !important;
+    z-index: 4 !important;
+}
+
+/* 占位文字 */
+.shell-code-editor .shell-input-layer::placeholder {
+    color: #64748b !important;
+    -webkit-text-fill-color: #64748b !important;
+    opacity: 1 !important;
+}
+
+/* 避免高亮层覆盖输入文字 */
+.shell-code-editor .shell-highlight-layer {
+    z-index: 1 !important;
+    pointer-events: none !important;
+}
+
+/* 输入框始终可以正常操作 */
+.shell-code-editor .shell-input-layer {
+    pointer-events: auto !important;
+    user-select: text !important;
+}
+
+/* ==========================================================
+   Shell 编辑器：双层文字对齐与显示修复
+   ========================================================== */
+
+/* 编辑区域 */
+.shell-code-editor {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+    font-size: 14px;
+    line-height: 1.65;
+    tab-size: 4;
+    color: #e2e8f0;
+}
+
+/* 高亮层和输入层必须使用完全一致的排版参数 */
+.shell-code-editor .shell-highlight-layer,
+.shell-code-editor .shell-input-layer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 54px;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 16px 18px;
+    border: 0;
+    font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace !important;
+    font-size: 14px !important;
+    font-weight: 400;
+    font-style: normal;
+    line-height: 1.65 !important;
+    letter-spacing: normal !important;
+    text-align: left;
+    text-indent: 0;
+    tab-size: 4;
+    white-space: pre;
+    word-spacing: normal;
+    overflow: auto;
+    scrollbar-width: none;
+}
+
+/* 语法高亮层：唯一负责显示代码文字 */
+.shell-code-editor .shell-highlight-layer {
+    z-index: 1;
+    pointer-events: none;
+    color: #e2e8f0;
+    background: transparent;
+    overflow: hidden;
+}
+
+/* 输入层：文字透明，但光标和选区正常 */
+.shell-code-editor .shell-input-layer {
+    z-index: 2;
+    resize: none;
+    outline: none;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    caret-color: #f8fafc !important;
+    background: transparent !important;
+    text-shadow: none !important;
+    opacity: 1 !important;
+    -webkit-appearance: none;
+    appearance: none;
+    overflow-x: auto;
+    overflow-y: auto;
+    white-space: pre;
+    pointer-events: auto;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+/* 选中代码时显示清晰的选区 */
+.shell-code-editor .shell-input-layer::selection {
+    background: rgba(59, 130, 246, 0.35);
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+/* 空编辑器的提示文字 */
+.shell-code-editor .shell-input-layer::placeholder {
+    color: #64748b !important;
+    -webkit-text-fill-color: #64748b !important;
+    opacity: 1 !important;
+}
+
+/* 隐藏双层滚动条，避免出现两套滚动条 */
+.shell-code-editor .shell-highlight-layer::-webkit-scrollbar,
+.shell-code-editor .shell-input-layer::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+
+/* 行号层保持在最上方 */
+.shell-code-editor .shell-line-gutter {
+    z-index: 3;
+    user-select: none;
+    pointer-events: none;
+}
+/* ==========================================================
+   Shell 编辑器全屏模式
+   ========================================================== */
+
+.shell-editor-wrapper.shell-maximized {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2147483000 !important;
+
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: none !important;
+    max-height: none !important;
+
+    margin: 0 !important;
+    padding: 16px !important;
+    box-sizing: border-box !important;
+
+    display: flex !important;
+    flex-direction: column !important;
+
+    background: #080f1c !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+}
+
+.shell-editor-wrapper.shell-maximized .editor-overlay-container {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+}
+
+.shell-editor-wrapper.shell-maximized .shell-code-editor {
+    height: 100% !important;
+    min-height: 0 !important;
+}
+
+/* 全屏时禁止页面背景滚动 */
+body:has(.shell-editor-wrapper.shell-maximized) {
+    overflow: hidden !important;
+}
+/* ==========================================================
+   Gokins Shell Editor · 精准行号 / 全屏 / 鼠标滚轮修复
+   放在 style.css 最末尾，覆盖前面重复的旧规则
+   ========================================================== */
+.shell-editor-wrapper {
+    --shell-editor-line-height: 22px;
+    --shell-editor-gutter-width: 58px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid rgba(100, 116, 139, .28);
+    border-radius: 12px;
+    background: #0b1220;
+    box-shadow: 0 12px 34px rgba(2, 6, 23, .16);
+}
+
+.shell-editor-heading {
+    flex: 0 0 auto;
+    min-height: 46px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: #dbeafe;
+    background: linear-gradient(110deg, #17243a, #111c2d);
+    border-bottom: 1px solid rgba(148, 163, 184, .15);
+}
+.shell-editor-heading-left,
+.shell-editor-heading-right,
+.shell-toolbar,
+.shell-toolbar-group {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 8px;
+}
+.shell-editor-title { font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+.shell-editor-language {
+    padding: 3px 7px;
+    border: 1px solid rgba(96, 165, 250, .24);
+    border-radius: 5px;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, .1);
+    font: 10px/1.2 Consolas, monospace;
+}
+.shell-editor-status { display: inline-flex; align-items: center; gap: 6px; color: #94a3b8; font-size: 11px; }
+.shell-status-dot { width: 6px; height: 6px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, .6); }
+.shell-tool-btn {
+    min-height: 29px;
+    padding: 4px 9px;
+    border: 1px solid rgba(148, 163, 184, .18);
+    border-radius: 6px;
+    color: #cbd5e1;
+    background: rgba(30, 41, 59, .72);
+    font-size: 11px;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.shell-tool-btn:hover { color: #fff; border-color: rgba(96, 165, 250, .5); background: rgba(51, 65, 85, .9); }
+.shell-tool-btn.shell-tool-active,
+.shell-tool-btn.shell-tool-primary,
+.shell-tool-btn.terminal-btn-primary { color: #bfdbfe; border-color: rgba(59, 130, 246, .45); background: rgba(37, 99, 235, .2); }
+.shell-tool-btn.shell-tool-danger { color: #fca5a5; }
+.shell-fullscreen-btn { color: #bfdbfe; border-color: rgba(96, 165, 250, .3); }
+.shell-toolbar {
+    flex: 0 0 auto;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    min-height: 42px;
+    padding: 6px 10px;
+    border-bottom: 1px solid rgba(148, 163, 184, .12);
+    background: #111c2d;
+}
+.shell-toolbar-divider { width: 1px; height: 18px; margin: 0 2px; background: rgba(148, 163, 184, .2); }
+.shell-line-count { padding: 0 5px; color: #94a3b8; font: 11px Consolas, monospace; white-space: nowrap; }
+.shell-search-panel {
+    position: relative;
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 42px 9px 10px;
+    border-bottom: 1px solid rgba(148, 163, 184, .14);
+    background: #172338;
+}
+.shell-search-row { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
+.shell-search-input {
+    flex: 1 1 180px;
+    min-width: 100px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid rgba(148, 163, 184, .25);
+    border-radius: 6px;
+    outline: none;
+    color: #e2e8f0;
+    background: #0b1220;
+    font-size: 12px;
+}
+.shell-search-input:focus { border-color: #60a5fa; }
+.shell-search-count { color: #94a3b8; font-size: 11px; white-space: nowrap; }
+.shell-search-close { position: absolute; top: 8px; right: 9px; width: 26px; height: 26px; border: 0; border-radius: 5px; color: #94a3b8; background: transparent; font-size: 20px; cursor: pointer; }
+.shell-search-close:hover { color: #fff; background: rgba(148, 163, 184, .12); }
+
+/* 关键：三个层共用同一套固定字体、字号、行高、内边距 */
+.editor-overlay-container.shell-code-editor {
+    position: relative;
+    display: block;
+    flex: 1 1 360px;
+    width: 100%;
+    height: 360px;
+    min-width: 0;
+    min-height: 220px;
+    overflow: hidden;
+    isolation: isolate;
+    border: 0;
+    border-radius: 0;
+    background: #0b1220;
+    color: #e2e8f0;
+    font-family: Consolas, "Cascadia Code", "SFMono-Regular", monospace;
+    font-size: 13px;
+    line-height: var(--shell-editor-line-height);
+    font-variant-ligatures: none;
+    tab-size: 4;
+}
+.shell-code-editor .shell-line-gutter {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--shell-editor-gutter-width);
+    height: auto;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 12px 0 12px;
+    overflow: hidden;
+    border: 0;
+    border-right: 1px solid rgba(148, 163, 184, .13);
+    background: #0e1929;
+    color: #64748b;
+    text-align: right;
+    user-select: none;
+    pointer-events: none;
+}
+.shell-code-editor .shell-line-number {
+    box-sizing: border-box;
+    min-height: var(--shell-editor-line-height);
+    height: var(--shell-editor-line-height);
+    margin: 0;
+    padding: 0 12px 0 0;
+    font: 11px/var(--shell-editor-line-height) Consolas, "Cascadia Code", monospace;
+    white-space: nowrap;
+}
+.shell-code-editor .shell-line-number.shell-line-active { color: #7dd3fc; background: rgba(56, 189, 248, .1); }
+.shell-code-editor .shell-highlight-layer,
+.shell-code-editor .shell-input-layer {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: var(--shell-editor-gutter-width);
+    display: block;
+    box-sizing: border-box;
+    width: calc(100% - var(--shell-editor-gutter-width));
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    font-family: Consolas, "Cascadia Code", "SFMono-Regular", monospace !important;
+    font-size: 13px !important;
+    font-style: normal;
+    font-weight: 400;
+    line-height: var(--shell-editor-line-height) !important;
+    letter-spacing: 0 !important;
+    word-spacing: 0;
+    text-align: left;
+    text-indent: 0;
+    tab-size: 4;
+    font-variant-ligatures: none;
+}
+.shell-code-editor .shell-highlight-layer {
+    z-index: 1;
+    overflow: hidden;
+    color: #dbeafe;
+    background: transparent;
+    pointer-events: none;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+.shell-code-editor .shell-input-layer {
+    z-index: 2;
+    overflow: auto;
+    resize: none;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    caret-color: #f8fafc !important;
+    background: transparent !important;
+    text-shadow: none !important;
+    opacity: 1 !important;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    pointer-events: auto !important;
+    user-select: text !important;
+    -webkit-user-select: text !important;
+    scrollbar-width: none;
+    overscroll-behavior: contain;
+}
+.shell-code-editor .shell-input-layer::-webkit-scrollbar { width: 0; height: 0; display: none; }
+.shell-code-editor .shell-input-layer::placeholder { color: #64748b !important; -webkit-text-fill-color: #64748b !important; opacity: .85; }
+.shell-code-editor .shell-input-layer::selection { background: rgba(59, 130, 246, .38); color: transparent; -webkit-text-fill-color: transparent; }
+
+/* 自动换行：textarea 和高亮层必须使用相同换行规则 */
+.shell-code-editor.shell-code-editor-wrap .shell-highlight-layer,
+.shell-code-editor .shell-highlight-layer.shell-highlight-wrap,
+.shell-code-editor .shell-input-layer.shell-input-wrap {
+    white-space: pre-wrap !important;
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+}
+.shell-code-editor.shell-code-editor-wrap .shell-input-layer,
+.shell-code-editor .shell-input-layer.shell-input-wrap {
+    white-space: pre-wrap !important;
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+}
+
+.shell-editor-footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    min-height: 29px;
+    padding: 4px 12px;
+    border-top: 1px solid rgba(148, 163, 184, .12);
+    color: #8495ad;
+    background: #111c2d;
+    font: 10px/1.4 Consolas, monospace;
+}
+.shell-token-comment { color: #8295ad; font-style: italic; }
+.shell-token-string { color: #a5d6a7; }
+.shell-token-variable { color: #fbbf24; }
+.shell-token-keyword { color: #c4b5fd; }
+.shell-token-command { color: #7dd3fc; }
+
+/* 全屏时保留标题和工具栏，编辑区自动占满剩余空间 */
+.shell-editor-wrapper.shell-maximized {
+    position: fixed !important;
+    z-index: 2147483000 !important;
+    inset: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: none !important;
+    max-height: none !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 12px !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #080f1c !important;
+    box-shadow: none !important;
+}
+.shell-editor-wrapper.shell-maximized .editor-overlay-container.shell-code-editor {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+}
+.shell-editor-wrapper.shell-maximized .shell-editor-heading { min-height: 50px; border-radius: 8px 8px 0 0; }
+.shell-editor-wrapper.shell-maximized .shell-toolbar { min-height: 46px; }
+.shell-editor-wrapper.shell-maximized .shell-editor-footer { min-height: 32px; }
+
+@media (max-width: 640px) {
+    .shell-editor-wrapper { border-radius: 8px; }
+    .shell-toolbar { align-items: flex-start; }
+    .shell-toolbar-group { flex-wrap: wrap; }
+    .shell-toolbar-right { margin-left: auto; }
+    .shell-editor-status { display: none; }
+    .shell-editor-wrapper.shell-maximized { padding: 5px !important; }
+    .shell-editor-wrapper.shell-maximized .shell-toolbar { gap: 5px; }
+    .shell-tool-btn { padding: 4px 7px; }
+}
+
+
+/* ==========================================================
+   Shell Editor · consolidated overrides
+   - fullscreen is portaled to body by Vue method
+   - textarea is the only scroll/input surface
+   - textarea and highlight use identical typography metrics
+   ========================================================== */
+.shell-editor-wrapper {
+    --shell-editor-gutter-width: 58px;
+    --shell-editor-line-height: 22px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.shell-editor-wrapper.shell-maximized {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 2147483000 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    height: 100dvh !important;
+    max-width: none !important;
+    max-height: none !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 12px !important;
+    box-sizing: border-box !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #080f1c !important;
+    box-shadow: none !important;
+}
+
+body.shell-editor-open {
+    overflow: hidden !important;
+}
+
+.shell-editor-wrapper .shell-code-editor,
+.shell-editor-wrapper .editor-overlay-container.shell-code-editor {
+    position: relative;
+    display: block;
+    flex: 1 1 360px;
+    width: 100%;
+    height: 360px;
+    min-width: 0;
+    min-height: 220px;
+    overflow: hidden;
+    isolation: isolate;
+    background: #0b1220;
+    font-family: Consolas, "Cascadia Code", "SFMono-Regular", monospace;
+    font-size: 13px;
+    line-height: var(--shell-editor-line-height);
+    font-variant-ligatures: none;
+    tab-size: 4;
+}
+
+.shell-editor-wrapper .shell-line-gutter {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--shell-editor-gutter-width);
+    height: auto;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 12px 0;
+    overflow: hidden;
+    border: 0;
+    border-right: 1px solid rgba(148, 163, 184, .13);
+    background: #0e1929;
+    color: #64748b;
+    text-align: right;
+    user-select: none;
+    pointer-events: none;
+}
+
+.shell-editor-wrapper .shell-line-number {
+    box-sizing: border-box;
+    height: var(--shell-editor-line-height);
+    min-height: var(--shell-editor-line-height);
+    margin: 0;
+    padding: 0 12px 0 0;
+    font: 11px/var(--shell-editor-line-height) Consolas, "Cascadia Code", monospace;
+    white-space: nowrap;
+}
+
+.shell-editor-wrapper .shell-line-number.shell-line-active {
+    color: #7dd3fc;
+    background: rgba(56, 189, 248, .1);
+}
+
+.shell-editor-wrapper .shell-highlight-layer,
+.shell-editor-wrapper .shell-input-layer {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: var(--shell-editor-gutter-width);
+    display: block;
+    box-sizing: border-box;
+    width: calc(100% - var(--shell-editor-gutter-width));
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 12px 16px;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    font-family: Consolas, "Cascadia Code", "SFMono-Regular", monospace !important;
+    font-size: 13px !important;
+    font-style: normal;
+    font-weight: 400;
+    line-height: var(--shell-editor-line-height) !important;
+    letter-spacing: 0 !important;
+    word-spacing: 0;
+    text-align: left;
+    text-indent: 0;
+    tab-size: 4;
+    font-variant-ligatures: none;
+}
+
+.shell-editor-wrapper .shell-highlight-layer {
+    z-index: 1;
+    overflow: auto;
+    color: #dbeafe;
+    background: transparent;
+    pointer-events: none;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    scrollbar-width: none;
+}
+
+.shell-editor-wrapper .shell-input-layer {
+    z-index: 2;
+    overflow: auto;
+    resize: none;
+    color: transparent !important;
+    -webkit-text-fill-color: transparent !important;
+    caret-color: #f8fafc !important;
+    background: transparent !important;
+    text-shadow: none !important;
+    opacity: 1 !important;
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+    pointer-events: auto !important;
+    user-select: text !important;
+    -webkit-user-select: text !important;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, .45) transparent;
+    overscroll-behavior: contain;
+}
+
+.shell-editor-wrapper .shell-input-layer::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+}
+.shell-editor-wrapper .shell-input-layer::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, .38);
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background-clip: padding-box;
+}
+.shell-editor-wrapper .shell-input-layer::-webkit-scrollbar-track {
+    background: transparent;
+}
+.shell-editor-wrapper .shell-input-layer::placeholder {
+    color: #64748b !important;
+    -webkit-text-fill-color: #64748b !important;
+    opacity: .9;
+}
+.shell-editor-wrapper .shell-input-layer::selection {
+    background: rgba(59, 130, 246, .38);
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+/* 自动换行时两层使用完全一致的换行算法 */
+.shell-editor-wrapper .shell-code-editor-wrap .shell-highlight-layer,
+.shell-editor-wrapper .shell-code-editor-wrap .shell-input-layer,
+.shell-editor-wrapper.shell-editor-wrap-off .shell-highlight-layer,
+.shell-editor-wrapper.shell-editor-wrap-off .shell-input-layer {
+    white-space: pre;
+    overflow-wrap: normal;
+    word-break: normal;
+}
+.shell-editor-wrapper.shell-editor-wrap-off .shell-highlight-layer,
+.shell-editor-wrapper.shell-editor-wrap-off .shell-input-layer {
+    white-space: pre;
+}
+.shell-editor-wrapper .shell-code-editor-wrap .shell-highlight-layer.shell-highlight-wrap,
+.shell-editor-wrapper .shell-code-editor-wrap .shell-input-layer.shell-input-wrap {
+    white-space: pre-wrap !important;
+    overflow-wrap: break-word !important;
+    word-break: normal !important;
+}
+.shell-editor-wrapper .shell-code-editor-wrap .shell-input-layer.shell-input-wrap {
+    overflow-x: hidden;
+}
+
+.shell-editor-wrapper.shell-maximized .editor-overlay-container.shell-code-editor {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+}
+.shell-editor-wrapper.shell-maximized .shell-editor-heading {
+    flex: 0 0 auto;
+    min-height: 50px;
+}
+.shell-editor-wrapper.shell-maximized .shell-toolbar,
+.shell-editor-wrapper.shell-maximized .shell-editor-footer {
+    flex: 0 0 auto;
+}
+.shell-editor-wrapper.shell-maximized .shell-editor-footer {
+    min-height: 32px;
+}
+
+@media (max-width: 768px) {
+    .shell-editor-wrapper.shell-maximized {
+        padding: max(6px, env(safe-area-inset-top))
+                 6px
+                 max(6px, env(safe-area-inset-bottom)) !important;
+    }
+    .shell-editor-wrapper.shell-maximized .shell-code-editor {
+        min-height: 0 !important;
+    }
+}

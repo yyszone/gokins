@@ -505,3 +505,205 @@
     0%, 100% { opacity: 1; }
     50% { opacity: 0.6; }
 }
+
+
+/* =========================================================
+   Shell Editor · Mobile Responsive
+   ========================================================= */
+
+@media (max-width: 768px) {
+    .shell-editor-wrapper {
+        margin-top: 13px;
+        border-radius: 10px;
+    }
+
+    .shell-editor-heading {
+        min-height: 42px;
+        padding: 0 10px;
+    }
+
+    .shell-editor-status {
+        display: none;
+    }
+
+    .shell-toolbar {
+        align-items: flex-start;
+        gap: 5px;
+        padding: 6px;
+    }
+
+    .shell-toolbar-group {
+        gap: 3px;
+    }
+
+    .shell-toolbar-right {
+        margin-left: 0;
+    }
+
+    .shell-tool-btn {
+        min-height: 30px;
+        padding: 0 7px;
+        font-size: 10px;
+    }
+
+    .shell-line-count {
+        padding: 0 4px;
+        font-size: 10px;
+    }
+
+    .shell-code-editor {
+        flex-basis: 260px;
+        min-height: 180px;
+    }
+
+    .shell-line-gutter {
+        flex-basis: 38px;
+        width: 38px;
+    }
+
+    .shell-highlight-layer,
+    .shell-input-layer {
+        left: 38px;
+        width: calc(100% - 38px);
+        padding: 11px 10px;
+        font-size: 12px;
+        line-height: 21px;
+    }
+
+    .shell-line-number {
+        height: 21px;
+        padding-right: 8px;
+        font-size: 11px;
+        line-height: 21px;
+    }
+
+    .shell-editor-footer {
+        gap: 9px;
+        font-size: 9px;
+    }
+
+    .shell-search-panel {
+        padding: 8px 35px 8px 8px;
+    }
+
+    .shell-search-row {
+        flex-wrap: wrap;
+    }
+
+    .shell-search-input {
+        flex-basis: 100%;
+        height: 32px;
+    }
+
+    .shell-search-count {
+        margin-right: auto;
+    }
+
+    .shell-editor-wrapper.shell-maximized {
+        inset: 0;
+        border-radius: 0;
+        padding-bottom: env(safe-area-inset-bottom);
+    }
+
+    .shell-maximized .shell-code-editor {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+}
+
+@media (max-width: 480px) {
+    .shell-editor-heading {
+        min-height: 40px;
+    }
+
+    .shell-editor-title {
+        font-size: 12px;
+    }
+
+    .shell-editor-language {
+        font-size: 8px;
+    }
+
+    .shell-toolbar {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .shell-toolbar-group {
+        display: flex;
+        justify-content: flex-start;
+        flex-wrap: wrap;
+    }
+
+    .shell-toolbar-right {
+        justify-content: space-between;
+        padding-top: 4px;
+        border-top: 1px solid rgba(148, 163, 184, .10);
+    }
+
+    .shell-tool-btn {
+        min-height: 29px;
+        padding: 0 7px;
+        font-size: 10px;
+    }
+
+    .shell-code-editor {
+        flex-basis: 230px;
+    }
+
+    .shell-editor-footer {
+        gap: 7px;
+        justify-content: space-between;
+        font-size: 8px;
+    }
+
+    .shell-maximized .shell-editor-heading {
+        padding-top: env(safe-area-inset-top);
+    }
+}
+
+
+/* Shell editor mobile overrides (final) */
+@media (max-width: 768px) {
+    .shell-editor-wrapper {
+        min-width: 0;
+        margin-top: 12px;
+    }
+    .shell-editor-wrapper .shell-code-editor {
+        height: 320px;
+        min-height: 200px;
+        flex-basis: 320px;
+    }
+    .shell-editor-wrapper .shell-line-gutter {
+        width: 42px;
+    }
+    .shell-editor-wrapper .shell-highlight-layer,
+    .shell-editor-wrapper .shell-input-layer {
+        left: 42px;
+        width: calc(100% - 42px);
+        padding-left: 10px;
+        padding-right: 10px;
+        font-size: 12px !important;
+        line-height: 21px !important;
+    }
+    .shell-editor-wrapper {
+        --shell-editor-gutter-width: 42px;
+        --shell-editor-line-height: 21px;
+    }
+    .shell-editor-wrapper.shell-maximized {
+        inset: 0 !important;
+        border-radius: 0 !important;
+    }
+}
+@media (max-width: 480px) {
+    .shell-editor-wrapper .shell-code-editor {
+        height: 280px;
+        min-height: 180px;
+        flex-basis: 280px;
+    }
+    .shell-editor-wrapper.shell-maximized {
+        padding-left: 4px !important;
+        padding-right: 4px !important;
+    }
+}

@@ -380,27 +380,187 @@
                     </div>
 
                     <textarea v-model="editForm.build_periodically" rows="2" placeholder="Cron定时 (例: 30 07 * * *)" class="bf-input bf-textarea font-mono"></textarea>
-                    <div class="shell-editor-wrapper" :class="{ 'shell-maximized': isShellMaximized }">
-                        <div class="flex justify-between items-center mb-1 px-1">
-                            <span class="font-bold text-sm text-gray-700">📜 Execute Shell</span>
-                            <button @click="isShellMaximized = !isShellMaximized" class="text-blue-500 text-sm hover:font-bold">
-                                {{ isShellMaximized ? '🗗 还原' : '🗖 最大化' }}
-                            </button>
+                    
+                        <div ref="shellEditorWrapper" class="shell-editor-wrapper"
+                            :class="{
+                                'shell-maximized': isShellMaximized,
+                                'shell-editor-wrap-off': !shellAutoWrap
+                            }">
+
+                            <!-- 编辑器标题 -->
+                            <div class="shell-editor-heading">
+                                <div class="shell-editor-heading-left">
+                                    <span class="shell-editor-icon">⌘</span>
+                                    <span class="shell-editor-title">Execute Shell</span>
+                                    <span class="shell-editor-language">BASH</span>
+                                </div>
+
+                                <div class="shell-editor-heading-right">
+                                    <span class="shell-editor-status">
+                                        <span class="shell-status-dot"></span>
+                                        编辑中
+                                    </span>
+                                    <button type="button"
+                                            class="shell-tool-btn shell-fullscreen-btn"
+                                            @click="toggleShellMaximized">
+                                        {{ isShellMaximized ? '↙ 还原' : '⛶ 全屏' }}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 工具栏 -->
+                            <div class="shell-toolbar">
+                                <div class="shell-toolbar-group">
+                                    <button type="button"
+                                            class="shell-tool-btn"
+                                            :class="{ 'shell-tool-active': shellFindOpen }"
+                                            @click="toggleShellFind">
+                                        <span>⌕</span> 查找
+                                    </button>
+
+                                    <button type="button"
+                                            class="shell-tool-btn"
+                                            :class="{ 'shell-tool-active': shellReplaceOpen }"
+                                            @click="toggleShellReplace">
+                                        <span>⇄</span> 替换
+                                    </button>
+
+                                    <span class="shell-toolbar-divider"></span>
+
+                                    <button type="button"
+                                            class="shell-tool-btn"
+                                            @click="copyShellCode">
+                                        <span>▣</span> 复制全部
+                                    </button>
+
+                                    <button type="button"
+                                            class="shell-tool-btn shell-tool-danger"
+                                            @click="clearShellCode">
+                                        <span>⌫</span> 清空
+                                    </button>
+                                </div>
+
+                                <div class="shell-toolbar-group shell-toolbar-right">
+                                    <span class="shell-line-count">
+                                        {{ shellLineCount }} 行
+                                    </span>
+
+                                    <button type="button"
+                                            class="shell-tool-btn shell-wrap-btn"
+                                            :class="{ 'shell-tool-active': shellAutoWrap }"
+                                            @click="shellAutoWrap = !shellAutoWrap">
+                                        <span>↵</span>
+                                        {{ shellAutoWrap ? '自动换行' : '不换行' }}
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 查找 / 替换面板 -->
+                            <div v-if="shellFindOpen || shellReplaceOpen"
+                                class="shell-search-panel">
+
+                                <div class="shell-search-row">
+                                    <input
+                                        ref="shellSearchInput"
+                                        v-model="shellSearch"
+                                        class="shell-search-input"
+                                        placeholder="查找内容..."
+                                        @keydown.enter.prevent="findNextShell"
+                                        @keydown.esc="closeShellSearch">
+
+                                    <span class="shell-search-count">
+                                        {{ shellMatchCount ? shellMatchCount + ' 个匹配' : '输入关键词' }}
+                                    </span>
+
+                                    <button type="button"
+                                            class="shell-tool-btn"
+                                            @click="findNextShell">
+                                        下一个 ↓
+                                    </button>
+
+                                    <button type="button"
+                                            class="shell-tool-btn"
+                                            @click="findPreviousShell">
+                                        上一个 ↑
+                                    </button>
+                                </div>
+
+                                <div v-if="shellReplaceOpen" class="shell-search-row">
+                                    <input
+                                        v-model="shellReplace"
+                                        class="shell-search-input"
+                                        placeholder="替换为..."
+                                        @keydown.enter.prevent="replaceShellMatch">
+
+                                    <button type="button"
+                                            class="shell-tool-btn shell-tool-primary"
+                                            @click="replaceShellMatch">
+                                        替换
+                                    </button>
+
+                                    <button type="button"
+                                            class="shell-tool-btn shell-tool-primary"
+                                            @click="replaceAllShellMatches">
+                                        全部替换
+                                    </button>
+                                </div>
+
+                                <button type="button"
+                                        class="shell-search-close"
+                                        @click="closeShellSearch">
+                                    ×
+                                </button>
+                            </div>
+
+                            <!-- 编辑器 -->
+                            <div class="editor-overlay-container shell-code-editor"
+                                :class="{ 'shell-code-editor-wrap': shellAutoWrap }">
+
+                                <!-- 行号 -->
+                                <div class="shell-line-gutter" ref="shellLineGutter" aria-hidden="true">
+                                    <div v-for="line in shellLineCount" :key="line"
+                                        class="shell-line-number"
+                                        :class="{ 'shell-line-active': line === shellActiveLine }">{{ line }}</div>
+                                </div>
+
+                                <!-- 代码高亮层 -->
+                                <pre
+                                    ref="shellHighlight"
+                                    class="editor-overlay-pre shell-highlight-layer"
+                                    :class="{ 'shell-highlight-wrap': shellAutoWrap }"
+                                    aria-hidden="true"
+                                    v-html="highlightShellParams(editForm.execute_shell)">
+                                </pre>
+
+                                <!-- 输入层 -->
+                                <textarea
+                                    ref="shellTextarea"
+                                    v-model="editForm.execute_shell"
+                                    class="editor-overlay-textarea shell-input-layer"
+                                    :class="{ 'shell-input-wrap': shellAutoWrap }"
+                                    :wrap="shellAutoWrap ? 'soft' : 'off'"
+                                    placeholder="#!/usr/bin/env bash&#10;&#10;# 在这里编写 Shell 脚本..."
+                                    spellcheck="false"
+                                    autocapitalize="off"
+                                    autocomplete="off"
+                                    autocorrect="off"
+                                    @scroll="syncShellEditorScroll"
+                                    @click="updateShellActiveLine"
+                                    @keyup="updateShellActiveLine"
+                                    @input="updateShellActiveLine"
+                                    @keydown.tab.prevent="insertShellTab"></textarea>
+                            </div>
+
+                            <!-- 底部状态栏 -->
+                            <div class="shell-editor-footer">
+                                <span>Shell / Bash</span>
+                                <span>UTF-8</span>
+                                <span>{{ shellLineCount }} Lines</span>
+                                <span>Ln {{ shellActiveLine }}</span>
+                                <span>{{ shellAutoWrap ? 'Word Wrap: On' : 'Word Wrap: Off' }}</span>
+                            </div>
                         </div>
-                        
-                        <!-- 🌟 双层精准对齐编辑器容器 -->
-                        <div class="editor-overlay-container w-full h-64">
-                            <!-- 1. 底层：高亮渲染层 -->
-                            <pre class="editor-overlay-pre absolute inset-0 w-full h-full pointer-events-none overflow-y-scroll text-[#7ee787]" 
-                                v-html="highlightShellParams(editForm.execute_shell)"></pre>
-                            
-                            <!-- 2. 顶层：透明输入层 (使用 caret-white 保持光标可见) -->
-                            <textarea v-model="editForm.execute_shell" 
-                                    placeholder="bash / shell 脚本代码..." 
-                                    class="editor-overlay-textarea absolute inset-0 w-full h-full bg-transparent text-transparent caret-white resize-none overflow-y-scroll"
-                                    @scroll="$event.target.previousElementSibling.scrollTop = $event.target.scrollTop"></textarea>
-                        </div>
-                    </div>
+
 
                 </div>
 
@@ -439,8 +599,16 @@
                     showDagEditor: false, 
                     appVersion: 'dev',
                     commitMsg: '',
-                    // 增加全屏状态
+                    // Shell 编辑器状态
                     isShellMaximized: false,
+                    shellEditorPlaceholder: null,
+                    shellAutoWrap: true,
+                    shellFindOpen: false,
+                    shellReplaceOpen: false,
+                    shellSearch: '',
+                    shellReplace: '',
+                    shellMatchCount: 0,
+                    shellActiveLine: 1,
                     // 用户信息
                     currentUser: localStorage.getItem('gokins_user') || 'Admin',
                     // 视图控制
@@ -481,7 +649,10 @@
             },
 
             computed: {                   
-
+                shellLineCount() {
+                    const code = this.editForm.execute_shell || '';
+                    return Math.max(1, code.split('\n').length);
+                },
                 parsedLogContent() {
                     return LogParser.parse(this.logContent);
                 },
@@ -701,12 +872,338 @@
                     reader.readAsText(file);
                 },
                 // 🌟 新增方法：用于实时计算编辑器中的高亮 HTML
+                
+                // Shell 语法高亮
                 highlightShellParams(code) {
-                    if (!code) return '';
-                    // 1. 转义 HTML 字符，防止渲染冲突
-                    let safe = code.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                    // 2. 仅修改颜色（绝不能加 font-weight: bold，否则会撑大字符导致排版右漂）
-                    return safe.replace(/(\$(?:[a-zA-Z_]\w*|\{[a-zA-Z_]\w*\}))/g, '<span style="color: #f59e0b;">$1</span>');
+                    if (!code) return '\n';
+
+                    const escapeHTML = (str) => str.replace(/[&<>"']/g, char => ({
+                        '&': '&amp;',
+                        '<': '&lt;',
+                        '>': '&gt;',
+                        '"': '&quot;',
+                        "'": '&#39;'
+                    })[char]);
+
+                    const tokenPattern =
+                        /(#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\$\{[^}]*\}|\$[a-zA-Z_][\w]*|\b(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|function|in|select|time|coproc|return|exit|break|continue|local|export|readonly|declare|typeset|unset|source|alias|trap|shift|set)\b|\b(?:echo|printf|cd|pwd|ls|mkdir|rm|cp|mv|cat|grep|sed|awk|find|chmod|chown|curl|wget|git|docker|systemctl|apt|apt-get|yum|dnf|npm|pnpm|go|python|pip|tar|ssh|scp|rsync|sleep|kill|ps|top|df|du|free|date|read|test)\b)/g;
+
+                    let result = '';
+                    let lastIndex = 0;
+                    let match;
+
+                    while ((match = tokenPattern.exec(code)) !== null) {
+                        result += escapeHTML(code.slice(lastIndex, match.index));
+
+                        const token = match[0];
+                        let className = 'shell-token-command';
+
+                        if (token.startsWith('#')) {
+                            className = 'shell-token-comment';
+                        } else if (token.startsWith('"') || token.startsWith("'")) {
+                            className = 'shell-token-string';
+                        } else if (token.startsWith('$')) {
+                            className = 'shell-token-variable';
+                        } else if (/^(if|then|else|elif|fi|for|while|until|do|done|case|esac|function|in|select|time|coproc|return|exit|break|continue|local|export|readonly|declare|typeset|unset|source|alias|trap|shift|set)$/.test(token)) {
+                            className = 'shell-token-keyword';
+                        }
+
+                        result += `<span class="${className}">${escapeHTML(token)}</span>`;
+                        lastIndex = tokenPattern.lastIndex;
+                    }
+
+                    result += escapeHTML(code.slice(lastIndex));
+
+                    // 保留最后一行的高度，避免输入末尾时高亮层高度不足
+                    return result + (code.endsWith('\n') ? ' ' : '\n');
+                },
+
+                // 同步编辑器滚动
+                syncShellEditorScroll() {
+                    const textarea = this.$refs.shellTextarea;
+                    const highlight = this.$refs.shellHighlight;
+                    const gutter = this.$refs.shellLineGutter;
+
+                    if (!textarea) return;
+
+                    if (highlight) {
+                        highlight.scrollTop = textarea.scrollTop;
+                        highlight.scrollLeft = textarea.scrollLeft;
+                    }
+
+                    if (gutter) {
+                        gutter.scrollTop = textarea.scrollTop;
+                    }
+
+                    this.updateShellActiveLine();
+                },
+
+                // 更新当前光标所在行
+                updateShellActiveLine() {
+                    const textarea = this.$refs.shellTextarea;
+                    if (!textarea) return;
+
+                    const beforeCursor = textarea.value.slice(0, textarea.selectionStart);
+                    this.shellActiveLine = beforeCursor.split('\n').length;
+                },
+
+                // Tab 键插入缩进
+                insertShellTab() {
+                    const textarea = this.$refs.shellTextarea;
+                    if (!textarea) return;
+
+                    const start = textarea.selectionStart;
+                    const end = textarea.selectionEnd;
+                    const value = this.editForm.execute_shell || '';
+
+                    this.editForm.execute_shell =
+                        value.slice(0, start) + '    ' + value.slice(end);
+
+                    this.$nextTick(() => {
+                        textarea.focus();
+                        textarea.setSelectionRange(start + 4, start + 4);
+                        this.updateShellActiveLine();
+                    });
+                },
+
+                // 全屏 / 还原：将编辑器节点临时挂到 body，脱离 modal-card 的
+                // transform / backdrop-filter 层叠上下文，确保真正覆盖整个视口。
+                toggleShellMaximized() {
+                    const editor = this.$refs.shellEditorWrapper;
+
+                    if (!this.isShellMaximized) {
+                        if (!editor || !editor.parentNode) return;
+
+                        this.shellEditorPlaceholder = document.createComment('shell-editor-home');
+                        editor.parentNode.insertBefore(this.shellEditorPlaceholder, editor);
+                        document.body.appendChild(editor);
+                        document.body.classList.add('shell-editor-open');
+                        this.isShellMaximized = true;
+                    } else {
+                        const placeholder = this.shellEditorPlaceholder;
+
+                        if (editor && placeholder && placeholder.parentNode) {
+                            placeholder.parentNode.insertBefore(editor, placeholder);
+                            placeholder.parentNode.removeChild(placeholder);
+                        }
+
+                        this.shellEditorPlaceholder = null;
+                        document.body.classList.remove('shell-editor-open');
+                        this.isShellMaximized = false;
+                    }
+
+                    this.$nextTick(() => {
+                        this.syncShellEditorScroll();
+                        const textarea = this.$refs.shellTextarea;
+                        if (textarea) {
+                            textarea.focus({ preventScroll: true });
+                            this.syncShellEditorScroll();
+                        }
+                    });
+                },
+
+                // 打开查找
+                toggleShellFind() {
+                    this.shellFindOpen = !this.shellFindOpen;
+                    this.shellReplaceOpen = false;
+
+                    if (this.shellFindOpen) {
+                        this.$nextTick(() => {
+                            this.$refs.shellSearchInput?.focus();
+                        });
+                    }
+                },
+
+                // 打开替换
+                toggleShellReplace() {
+                    this.shellReplaceOpen = !this.shellReplaceOpen;
+                    this.shellFindOpen = true;
+
+                    if (this.shellReplaceOpen) {
+                        this.$nextTick(() => {
+                            this.$refs.shellSearchInput?.focus();
+                        });
+                    }
+                },
+
+                // 关闭查找
+                closeShellSearch() {
+                    this.shellFindOpen = false;
+                    this.shellReplaceOpen = false;
+                    this.shellSearch = '';
+                    this.shellMatchCount = 0;
+
+                    this.$nextTick(() => {
+                        this.$refs.shellTextarea?.focus();
+                    });
+                },
+
+                // 计算匹配数量
+                countShellMatches() {
+                    const code = this.editForm.execute_shell || '';
+                    const search = this.shellSearch;
+
+                    if (!search) {
+                        this.shellMatchCount = 0;
+                        return 0;
+                    }
+
+                    let count = 0;
+                    let position = 0;
+
+                    while ((position = code.indexOf(search, position)) !== -1) {
+                        count++;
+                        position += search.length;
+                    }
+
+                    this.shellMatchCount = count;
+                    return count;
+                },
+
+                // 查找下一个
+                findNextShell() {
+                    const textarea = this.$refs.shellTextarea;
+                    const search = this.shellSearch;
+
+                    if (!textarea || !search) return;
+
+                    this.countShellMatches();
+
+                    const code = this.editForm.execute_shell || '';
+                    let index = code.indexOf(search, textarea.selectionEnd);
+
+                    if (index === -1) {
+                        index = code.indexOf(search, 0);
+                    }
+
+                    if (index === -1) return;
+
+                    textarea.focus();
+                    textarea.setSelectionRange(index, index + search.length);
+
+                    this.updateShellActiveLine();
+                },
+
+                // 查找上一个
+                findPreviousShell() {
+                    const textarea = this.$refs.shellTextarea;
+                    const search = this.shellSearch;
+
+                    if (!textarea || !search) return;
+
+                    this.countShellMatches();
+
+                    const code = this.editForm.execute_shell || '';
+                    let index = code.lastIndexOf(search, Math.max(0, textarea.selectionStart - 1));
+
+                    if (index === -1) {
+                        index = code.lastIndexOf(search);
+                    }
+
+                    if (index === -1) return;
+
+                    textarea.focus();
+                    textarea.setSelectionRange(index, index + search.length);
+
+                    this.updateShellActiveLine();
+                },
+
+                // 替换当前选中内容
+                replaceShellMatch() {
+                    const textarea = this.$refs.shellTextarea;
+                    if (!textarea || !this.shellSearch) return;
+
+                    const start = textarea.selectionStart;
+                    const end = textarea.selectionEnd;
+                    const selected = textarea.value.slice(start, end);
+
+                    if (selected !== this.shellSearch) {
+                        this.findNextShell();
+                        return;
+                    }
+
+                    const code = textarea.value;
+
+                    this.editForm.execute_shell =
+                        code.slice(0, start) +
+                        this.shellReplace +
+                        code.slice(end);
+
+                    this.$nextTick(() => {
+                        const nextPosition = start + this.shellReplace.length;
+                        textarea.focus();
+                        textarea.setSelectionRange(nextPosition, nextPosition);
+                        this.countShellMatches();
+                        this.findNextShell();
+                    });
+                },
+
+                // 全部替换
+                replaceAllShellMatches() {
+                    if (!this.shellSearch) return;
+
+                    const code = this.editForm.execute_shell || '';
+                    const count = this.countShellMatches();
+
+                    if (!count) return;
+
+                    this.editForm.execute_shell =
+                        code.split(this.shellSearch).join(this.shellReplace);
+
+                    this.$nextTick(() => {
+                        this.countShellMatches();
+                        this.$refs.shellTextarea?.focus();
+                    });
+                },
+
+                // 复制全部代码
+                async copyShellCode() {
+                    const code = this.editForm.execute_shell || '';
+
+                    if (!code) {
+                        alert('编辑器内容为空');
+                        return;
+                    }
+
+                    try {
+                        if (navigator.clipboard && window.isSecureContext) {
+                            await navigator.clipboard.writeText(code);
+                        } else {
+                            const textarea = document.createElement('textarea');
+                            textarea.value = code;
+                            textarea.style.position = 'fixed';
+                            textarea.style.left = '-9999px';
+                            document.body.appendChild(textarea);
+                            textarea.select();
+
+                            const success = document.execCommand('copy');
+                            textarea.remove();
+
+                            if (!success) throw new Error('复制失败');
+                        }
+
+                        alert('Shell 代码已复制');
+                    } catch (error) {
+                        console.error('复制 Shell 代码失败:', error);
+                        alert('复制失败，请手动复制');
+                    }
+                },
+
+                // 清空代码
+                clearShellCode() {
+                    if (!this.editForm.execute_shell) return;
+
+                    if (!confirm('确定清空全部 Shell 代码吗？此操作不会保存到服务器。')) {
+                        return;
+                    }
+
+                    this.editForm.execute_shell = '';
+
+                    this.$nextTick(() => {
+                        this.$refs.shellTextarea?.focus();
+                        this.shellActiveLine = 1;
+                        this.shellMatchCount = 0;
+                    });
                 },
 
                 goNotify() { window.location.href = '/notify'; }, // 通知设置
@@ -1168,11 +1665,31 @@
                     return { dingtalk: '钉钉', email: '邮件', wecom: '企微', webhook: 'Webhook' }[t] || t;
                 },
                 
+                
                 handleKeydown(e) {
-                    if (e.key === 'Escape' && this.isTerminalMaximized) {
-                        this.isTerminalMaximized = false;
+                    if (e.key === 'Escape') {
+                        if (this.isShellMaximized) {
+                            this.toggleShellMaximized();
+                        }
+
+                        if (this.isTerminalMaximized) {
+                            this.isTerminalMaximized = false;
+                        }
+
+                        if (this.shellFindOpen || this.shellReplaceOpen) {
+                            this.closeShellSearch();
+                        }
+                    }
+
+                    // Ctrl + F：编辑器打开时使用内部查找
+                    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+                        if (this.showEditModal) {
+                            e.preventDefault();
+                            this.toggleShellFind();
+                        }
                     }
                 },
+
 
                 // 3. 修改 copyLog，增加针对非 HTTPS (IP访问) 的降级兼容处理
                 async copyLog() {
