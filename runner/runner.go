@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -40,27 +42,80 @@ func getJobLock(jobName string) *sync.Mutex {
 	v, _ := jobQueues.LoadOrStore(jobName, &sync.Mutex{})
 	return v.(*sync.Mutex)
 }
+
 // createTempBatch 创建 ASCII 文件名的 Windows 临时 BAT 文件。
+// 统一使用 CRLF，避免不同来源的脚本换行格式影响 CMD 解析。
 func createTempBatch(script string) (string, error) {
-    f, err := os.CreateTemp(os.TempDir(), "gokins-*.bat")
-    if err != nil {
-        return "", fmt.Errorf("创建临时 BAT 文件失败: %w", err)
-    }
+	f, err := os.CreateTemp(os.TempDir(), "gokins-*.bat")
+	if err != nil {
+		return "", fmt.Errorf("创建临时 BAT 文件失败: %w", err)
+	}
+	path := f.Name()
 
-    path := f.Name()
+	script = strings.ReplaceAll(script, "\r\n", "\n")
+	script = strings.ReplaceAll(script, "\r", "\n")
+	script = strings.ReplaceAll(script, "\n", "\r\n")
+	if !strings.HasSuffix(script, "\r\n") {
+		script += "\r\n"
+	}
 
-    if _, err := f.WriteString(script); err != nil {
-        f.Close()
-        os.Remove(path)
-        return "", err
-    }
+	if _, err := io.WriteString(f, script); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", fmt.Errorf("写入临时 BAT 文件失败: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("关闭临时 BAT 文件失败: %w", err)
+	}
+	return path, nil
+}
 
-    if err := f.Close(); err != nil {
-        os.Remove(path)
-        return "", err
-    }
+// newShellCommand 保留各平台原有 Shell 语义，只统一命令创建入口。
+func newShellCommand(ctx context.Context, script string) (*exec.Cmd, func(), error) {
+	if runtime.GOOS != "windows" {
+		cmd := exec.CommandContext(ctx, "bash", "-c", script)
+		configureProcessGroup(cmd)
+		return cmd, func() {}, nil
+	}
 
-    return path, nil
+	batPath, err := createTempBatch(script)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	comspec := os.Getenv("ComSpec")
+	if comspec == "" {
+		if root := os.Getenv("SystemRoot"); root != "" {
+			comspec = filepath.Join(root, "System32", "cmd.exe")
+		} else {
+			comspec = "cmd.exe"
+		}
+	}
+	if _, err := os.Stat(comspec); err != nil {
+		comspec = "cmd.exe"
+	}
+
+	// batPath 作为独立参数传给 exec，避免手动拼接命令行导致空格路径出错。
+	cmd := exec.CommandContext(ctx, comspec, "/D", "/C", batPath)
+	cleanup := func() { _ = os.Remove(batPath) }
+	return cmd, cleanup, nil
+}
+
+// watchProcess 在任务取消或超时时终止进程树；正常结束时及时退出守护协程。
+func watchProcess(ctx context.Context, process *os.Process) func() {
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		select {
+		case <-ctx.Done():
+			if process != nil {
+				killProcessTree(process)
+			}
+		case <-done:
+		}
+	}()
+	return func() { once.Do(func() { close(done) }) }
 }
 
 // safeLogWriter 并发安全的日志写入器，防止多个 DAG 子任务日志混叠
@@ -183,12 +238,21 @@ func Execute(job models.Job, params map[string]string) {
 
 		// ── 公共环境变量构造 ──────────────────────────────────────────
 		buildEnv := func() []string {
-			gokinsURL := fmt.Sprintf("http://localhost:%s", os.Getenv("GOKINS_PORT"))
-			env := os.Environ()
-			env = append(env, "PYTHONUNBUFFERED=1", "FORCE_COLOR=1")
-			env = append(env, fmt.Sprintf("BUILD_NUMBER=%d", buildID))
-			env = append(env, fmt.Sprintf("JOB_NAME=%s", job.JobName))
-			env = append(env, fmt.Sprintf("GOKINS_URL=%s", gokinsURL))
+			// Windows 环境变量名不区分大小写；统一去重，避免同名变量重复传入子进程。
+			values := make(map[string]string)
+			keyOf := func(key string) string {
+				if runtime.GOOS == "windows" {
+					return strings.ToUpper(key)
+				}
+				return key
+			}
+			for _, item := range os.Environ() {
+				i := strings.IndexByte(item, '=')
+				if i > 0 {
+					values[keyOf(item[:i])] = item
+				}
+			}
+
 			user := os.Getenv("GOKINS_USER")
 			if user == "" {
 				user = "yys"
@@ -197,15 +261,36 @@ func Execute(job models.Job, params map[string]string) {
 			if pass == "" {
 				pass = "123456"
 			}
-			env = append(env, fmt.Sprintf("GOKINS_USER=%s", user))
-			env = append(env, fmt.Sprintf("GOKINS_PASS=%s", pass))
 
-			// ★ 注入解包后的全部环境变量（含 Environment 类型拆解出来的 KEY=VALUE）
+			builtin := map[string]string{
+				"PYTHONUNBUFFERED": "1",
+				"FORCE_COLOR":      "1",
+				"BUILD_NUMBER":     fmt.Sprintf("%d", buildID),
+				"JOB_NAME":         job.JobName,
+				"GOKINS_URL":       fmt.Sprintf("http://localhost:%s", os.Getenv("GOKINS_PORT")),
+				"GOKINS_USER":      user,
+				"GOKINS_PASS":      pass,
+			}
+			for k, v := range builtin {
+				values[keyOf(k)] = k + "=" + v
+			}
 			for k, v := range envMap {
-				env = append(env, fmt.Sprintf("%s=%s", k, v))
+				values[keyOf(k)] = k + "=" + v
+			}
+
+			keys := make([]string, 0, len(values))
+			for k := range values {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			env := make([]string, 0, len(keys))
+			for _, k := range keys {
+				env = append(env, values[k])
 			}
 			return env
 		}
+		// 环境变量对本次构建固定，DAG 子任务共享，避免每个子任务重复扫描和分配。
+		commandEnv := buildEnv()
 
 		// ── 核心分流：DAG 模式 vs 普通 Shell 模式 ────────────────────
 		var execErr error
@@ -225,21 +310,13 @@ func Execute(job models.Job, params map[string]string) {
 
 				safeLog.WriteLine(task.Name, "🚀 开始执行...")
 
-				var cmd *exec.Cmd
-				if runtime.GOOS == "windows" {
-					tmpBat, err := createTempBatch(script)
-					if err != nil {
-						safeLog.WriteLine(task.Name, fmt.Sprintf("创建临时脚本失败: %v", err))
-						return err
-					}
-
-					defer os.Remove(tmpBat)
-					cmd = exec.CommandContext(ctx, "cmd.exe", "/D", "/C", tmpBat)
-				} else {
-					cmd = exec.CommandContext(ctx, "bash", "-c", script)
-					configureProcessGroup(cmd)
+				cmd, cleanup, err := newShellCommand(ctx, script)
+				if err != nil {
+					safeLog.WriteLine(task.Name, fmt.Sprintf("创建临时脚本失败: %v", err))
+					return err
 				}
-				cmd.Env = buildEnv()
+				defer cleanup()
+				cmd.Env = commandEnv
 
 				stdoutPipe, _ := cmd.StdoutPipe()
 				stderrPipe, _ := cmd.StderrPipe()
@@ -248,28 +325,20 @@ func Execute(job models.Job, params map[string]string) {
 					safeLog.WriteLine(task.Name, fmt.Sprintf("❌ 启动失败: %v", err))
 					return err
 				}
-				go func(p *os.Process) {
-					<-ctx.Done() // 阻塞等待中断信号
-					if p != nil {
-						killProcessTree(p)
-					}
-				}(cmd.Process)
+				stopProcessWatch := watchProcess(ctx, cmd.Process)
 
 				// 流式读取子任务输出，带任务名前缀写入日志
 				streamWithPrefix := func(r io.Reader) {
-					buf := make([]byte, 4096)
+					reader := bufio.NewReaderSize(r, 16*1024)
 					for {
-						n, err := r.Read(buf)
-						if n > 0 {
-							// 按行拆分并加前缀
-							lines := strings.Split(string(buf[:n]), "\n")
-							for _, line := range lines {
-								if line != "" {
-									safeLog.WriteLine(task.Name, line)
-								}
+						line, readErr := reader.ReadString('\n')
+						if len(line) > 0 {
+							line = strings.TrimRight(line, "\r\n")
+							if line != "" {
+								safeLog.WriteLine(task.Name, line)
 							}
 						}
-						if err != nil {
+						if readErr != nil {
 							break
 						}
 					}
@@ -281,9 +350,11 @@ func Execute(job models.Job, params map[string]string) {
 				go func() { defer wg.Done(); streamWithPrefix(stderrPipe) }()
 				wg.Wait()
 
-				if err := cmd.Wait(); err != nil {
-					safeLog.WriteLine(task.Name, fmt.Sprintf("❌ 执行失败: %v", err))
-					return err
+				waitErr := cmd.Wait()
+				stopProcessWatch()
+				if waitErr != nil {
+					safeLog.WriteLine(task.Name, fmt.Sprintf("❌ 执行失败: %v", waitErr))
+					return waitErr
 				}
 				safeLog.WriteLine(task.Name, "✅ 完成")
 				return nil
@@ -300,22 +371,14 @@ func Execute(job models.Job, params map[string]string) {
 				script = strings.ReplaceAll(script, fmt.Sprintf("${%s}", k), v)
 			}
 
-			var cmd *exec.Cmd
-			if runtime.GOOS == "windows" {
-				tmpBat, err := createTempBatch(script)
-				if err != nil {
-					logFile.WriteString(fmt.Sprintf("创建临时脚本失败: %v", err))
-					store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix())
-					return
-				}
-
-				defer os.Remove(tmpBat)
-				cmd = exec.CommandContext(ctx, "cmd.exe", "/D", "/C", tmpBat)
-			} else  {
-				cmd = exec.CommandContext(ctx, "bash", "-c", script)
-				configureProcessGroup(cmd)
+			cmd, cleanup, err := newShellCommand(ctx, script)
+			if err != nil {
+				safeLog.WriteLine("SYSTEM", fmt.Sprintf("创建临时脚本失败: %v", err))
+				store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix())
+				return
 			}
-			cmd.Env = buildEnv()
+			defer cleanup()
+			cmd.Env = commandEnv
 
 			mutex.Lock()
 			runningCmds[job.JobName] = cmd
@@ -333,12 +396,7 @@ func Execute(job models.Job, params map[string]string) {
 				return
 			}
 			// 【关键修复3】普通 Shell 模式的进程组强杀逻辑
-			go func(p *os.Process) {
-				<-ctx.Done()
-				if p != nil {
-					killProcessTree(p)
-				}
-			}(cmd.Process)
+			stopProcessWatch := watchProcess(ctx, cmd.Process)
 
 			var wg sync.WaitGroup
 			wg.Add(2)
@@ -348,8 +406,7 @@ func Execute(job models.Job, params map[string]string) {
 				for {
 					n, err := r.Read(buf)
 					if n > 0 {
-						logFile.Write(buf[:n])
-						// logFile.Sync()
+						safeLog.WriteRaw(buf[:n])
 					}
 					if err != nil {
 						break
@@ -361,6 +418,7 @@ func Execute(job models.Job, params map[string]string) {
 			wg.Wait()
 
 			execErr = cmd.Wait()
+			stopProcessWatch()
 		}
 
 		// ── 统一写最终状态 + 触发通知 ─────────────────────────────────
