@@ -2845,3 +2845,79 @@ body.shell-editor-open {
         min-height: 0 !important;
     }
 }
+
+
+/* =========================================================
+   DAG 日志任务标签栏
+   ========================================================= */
+
+.dag-log-tabs {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 42px;
+    padding: 6px 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    background: #111827;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    scrollbar-width: thin;
+    scrollbar-color: #475569 transparent;
+}
+
+.dag-log-tabs::-webkit-scrollbar {
+    height: 4px;
+}
+
+.dag-log-tabs::-webkit-scrollbar-thumb {
+    background: #475569;
+    border-radius: 4px;
+}
+
+.dag-log-tab {
+    flex: 0 0 auto;
+    padding: 5px 11px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 6px;
+    background: rgba(30, 41, 59, 0.65);
+    color: #94a3b8;
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        color 0.15s ease,
+        background 0.15s ease,
+        border-color 0.15s ease;
+}
+
+.dag-log-tab:hover {
+    color: #e2e8f0;
+    background: rgba(51, 65, 85, 0.9);
+    border-color: rgba(148, 163, 184, 0.45);
+}
+
+.dag-log-tab-active {
+    color: #ffffff !important;
+    background: #2563eb !important;
+    border-color: #3b82f6 !important;
+    box-shadow: 0 0 10px rgba(37, 99, 235, 0.2);
+}
+
+.dag-log-tabs-overlay {
+    flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+    .dag-log-tabs {
+        min-height: 40px;
+        padding: 5px 8px;
+        gap: 5px;
+    }
+
+    .dag-log-tab {
+        padding: 5px 9px;
+        font-size: 11px;
+    }
+}

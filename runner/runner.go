@@ -118,24 +118,67 @@ func watchProcess(ctx context.Context, process *os.Process) func() {
 	return func() { once.Do(func() { close(done) }) }
 }
 
-// safeLogWriter 并发安全的日志写入器，防止多个 DAG 子任务日志混叠
+// safeLogWriter 并发安全的缓冲日志写入器。
+// DAG 多任务共用一个 Writer，通过互斥锁保证日志写入顺序。
+// 定时 Flush 避免缓冲内容长时间不可见，结束时执行最终 Flush。
 type safeLogWriter struct {
-	mu   sync.Mutex
-	file *os.File
+	mu     sync.Mutex
+	writer *bufio.Writer
 }
 
 func (s *safeLogWriter) WriteLine(prefix, content string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.file.WriteString(fmt.Sprintf("[%s] %s\n", prefix, content))
-	// s.file.Sync()
+
+	_, _ = fmt.Fprintf(s.writer, "[%s] %s\n", prefix, content)
 }
 
 func (s *safeLogWriter) WriteRaw(data []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.file.Write(data)
-	// s.file.Sync()
+
+	_, _ = s.writer.Write(data)
+}
+
+// Flush 将缓冲区内容写入操作系统文件缓存。
+func (s *safeLogWriter) Flush() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.writer.Flush()
+}
+
+// startAutoFlush 启动定时刷新。
+// 返回停止函数；调用后会等待刷新协程退出，并执行最终 Flush。
+func (s *safeLogWriter) startAutoFlush(interval time.Duration) func() {
+	if interval <= 0 {
+		interval = 100 * time.Millisecond
+	}
+
+	stop := make(chan struct{})
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ticker.C:
+				_ = s.Flush()
+			case <-stop:
+				return
+			}
+		}
+	}()
+
+	return func() {
+		close(stop)
+		<-done
+		_ = s.Flush()
+	}
 }
 
 // Execute 异步执行，同名任务自动排队
@@ -160,9 +203,19 @@ func Execute(job models.Job, params map[string]string) {
 			fmt.Printf("无法创建日志文件: %v\n", err)
 			return
 		}
-		defer logFile.Close()
+		// 使用 32KB 缓冲区，减少高频小块磁盘写入。
+		safeLog := &safeLogWriter{
+			writer: bufio.NewWriterSize(logFile, 32*1024),
+		}
 
-		safeLog := &safeLogWriter{file: logFile}
+		// 每 100ms 刷新一次，兼顾日志实时性和写入性能。
+		stopLogFlush := safeLog.startAutoFlush(100 * time.Millisecond)
+
+		// 停止定时刷新、最终 Flush，再关闭文件。
+		defer func() {
+			stopLogFlush()
+			_ = logFile.Close()
+		}()
 
 		store.AddHistory(models.BuildRecord{
 			BuildID:   buildID,
@@ -387,11 +440,13 @@ func Execute(job models.Job, params map[string]string) {
 			stdoutPipe, _ := cmd.StdoutPipe()
 			stderrPipe, _ := cmd.StderrPipe()
 
-			logFile.WriteString(fmt.Sprintf("=== 📜 执行命令 ===\n%s\n===================\n\n", script))
+			safeLog.WriteRaw([]byte(
+				fmt.Sprintf("=== 📜 执行命令 ===\n%s\n===================\n\n", script),
+			))
 			// logFile.Sync()
 
 			if err := cmd.Start(); err != nil {
-				logFile.WriteString(fmt.Sprintf("\n=== ❌ 启动失败: %v ===", err))
+				safeLog.WriteLine("SYSTEM", fmt.Sprintf("❌ 启动失败: %v", err))
 				store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", time.Now().Unix())
 				return
 			}
@@ -435,6 +490,8 @@ func Execute(job models.Job, params map[string]string) {
 			} else {
 				safeLog.WriteLine("SYSTEM", fmt.Sprintf("❌ 执行失败: %v", execErr))
 				store.UpdateHistoryStatus(job.JobName, buildID, "FAILED", endTime)
+				// 确保失败摘要能够读取到缓冲区中的最新日志。
+				_ = safeLog.Flush()
 				notify.Dispatch(job.JobName, buildID, notify.EventFailure, readLogTail(logFileName, 3))
 			}
 		} else {

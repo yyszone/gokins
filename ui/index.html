@@ -187,7 +187,7 @@
                         <p class="text-sm text-gray-500 mb-4">{{ jobDetail.job.job_description || '暂无描述' }}</p>
 
                         <div class="flex flex-wrap gap-3">
-                            <button v-if="!jobDetail.is_running" class="bf-btn bf-btn-primary" @click="toggleRunPanel" ...>▶ 立即构建</button>
+                            <button v-if="!jobDetail.is_running" class="bf-btn bf-btn-primary" @click="toggleRunPanel">▶ 立即构建</button>
                             <button v-else @click="stopJob" class="bf-btn bf-btn-danger">🛑 中断构建</button>
                             <button @click="openEditModal(jobDetail.job)" class="bf-btn bf-btn-ghost">⚙ 编辑</button>
                             <button @click="togglePause" class="bf-btn bf-btn-ghost">{{ jobDetail.job.paused ? '▶ 恢复定时' : '⏸ 暂停定时' }}</button>
@@ -263,7 +263,37 @@
                             </div>
                         </div>
 
+                        <!-- DAG 日志标签栏 -->
+                        <div v-if="dagLogTabs.length > 0" class="dag-log-tabs">
+                            <button
+                                type="button"
+                                class="dag-log-tab"
+                                :class="{ 'dag-log-tab-active': activeDagLogTab === 'ALL' }"
+                                @click="selectDagLogTab('ALL')">
+                                全部日志
+                            </button>
+
+                            <button
+                                type="button"
+                                class="dag-log-tab"
+                                :class="{ 'dag-log-tab-active': activeDagLogTab === 'SYSTEM' }"
+                                @click="selectDagLogTab('SYSTEM')">
+                                系统日志
+                            </button>
+
+                            <button
+                                v-for="taskName in dagLogTabs"
+                                :key="taskName"
+                                type="button"
+                                class="dag-log-tab"
+                                :class="{ 'dag-log-tab-active': activeDagLogTab === taskName }"
+                                @click="selectDagLogTab(taskName)">
+                                {{ taskName }}
+                            </button>
+                        </div>
+
                         <div class="terminal-body" id="terminal-box" v-html="parsedLogContent"></div>
+
                     </div>
                 </section>
             </section>
@@ -287,12 +317,46 @@
                                 <span class="animate-pulse text-white">Running...</span>
                                 {{ formatDuration(activeRun.start_time, activeRun.end_time, activeRun.status) }}
                             </span>
-
+                            <button
+                                @click="toggleFullLog"
+                                class="terminal-btn"
+                                :class="isFullLog ? 'terminal-btn-primary' : ''">
+                                {{ isFullLog ? '📄 缩略模式' : '📑 查看全量' }}
+                            </button>
                             <button @click="copyLog" class="terminal-btn">{{ copyText }}</button>
                             <button @click="isTerminalMaximized = false" class="terminal-btn terminal-btn-danger">
                                 还原
                             </button>
                         </div>
+                    </div>
+
+                    <!-- 全屏 DAG 日志标签栏 -->
+                    <div v-if="dagLogTabs.length > 0" class="dag-log-tabs dag-log-tabs-overlay">
+                        <button
+                            type="button"
+                            class="dag-log-tab"
+                            :class="{ 'dag-log-tab-active': activeDagLogTab === 'ALL' }"
+                            @click="selectDagLogTab('ALL')">
+                            全部日志
+                        </button>
+
+                        <button
+                            type="button"
+                            class="dag-log-tab"
+                            :class="{ 'dag-log-tab-active': activeDagLogTab === 'SYSTEM' }"
+                            @click="selectDagLogTab('SYSTEM')">
+                            系统日志
+                        </button>
+
+                        <button
+                            v-for="taskName in dagLogTabs"
+                            :key="taskName"
+                            type="button"
+                            class="dag-log-tab"
+                            :class="{ 'dag-log-tab-active': activeDagLogTab === taskName }"
+                            @click="selectDagLogTab(taskName)">
+                            {{ taskName }}
+                        </button>
                     </div>
 
                     <div class="terminal-body terminal-body-overlay" id="terminal-box-max" v-html="parsedLogContent"></div>
@@ -620,6 +684,9 @@
                     activeLogId: null,
                     logContent: '',
                     logPollTimer: null,
+                    logRequestId: 0,
+                    // DAG 日志标签页：ALL=全部，SYSTEM=系统，其余为 DAG 任务名
+                    activeDagLogTab: 'ALL',
                     // 运行面板
                     showRunPanel: false,
                     runParams: {},
@@ -638,13 +705,13 @@
                     },
                     // 状态与计时
                     pollTimer: null,
-                    now: new Date(),
+                    now: Math.floor(Date.now() / 1000),
                     nowTimer: null,
                     historyPage: 1,
                     isTerminalMaximized: false,
                     copyText: '📋 复制',
                     serverTimeOffset: 0, // 服务器与本地时间的差值
-                    now: Math.floor(Date.now() / 1000), 
+                     
                 };
             },
 
@@ -653,9 +720,58 @@
                     const code = this.editForm.execute_shell || '';
                     return Math.max(1, code.split('\n').length);
                 },
-                parsedLogContent() {
-                    return LogParser.parse(this.logContent);
+                // DAG 任务标签页：使用任务配置中的名称，保持原始任务顺序。
+                dagLogTabs() {
+                    const tasks = this.jobDetail?.job?.dag_tasks || [];
+                    return tasks
+                        .map(task => task.name)
+                        .filter((name, index, list) => {
+                            return name && list.indexOf(name) === index;
+                        });
                 },
+
+                // 根据当前标签筛选日志。
+                // ALL：显示完整日志。
+                // SYSTEM：显示系统日志、DAG 工作流日志和没有任务前缀的日志。
+                // 任务标签：只显示对应任务的日志。
+                filteredLogContent() {
+                    const content = this.logContent || '';
+
+                    if (this.activeDagLogTab === 'ALL') {
+                        return content;
+                    }
+
+                    const taskNames = this.dagLogTabs;
+                    const lines = content.split(/\r?\n/);
+
+                    if (this.activeDagLogTab === 'SYSTEM') {
+                        return lines.filter(line => {
+                            const match = line.match(/^\[([^\]]+)\]\s?/);
+
+                            if (!match) return true;
+
+                            const prefix = match[1];
+
+                            if (prefix === 'SYSTEM' || prefix === 'DAG') {
+                                return true;
+                            }
+
+                            // 不属于 DAG 子任务的带前缀日志也归入系统日志。
+                            return !taskNames.includes(prefix);
+                        }).join('\n');
+                    }
+
+                    return lines.filter(line => {
+                        const match = line.match(/^\[([^\]]+)\]\s?/);
+                        return match && match[1] === this.activeDagLogTab;
+                    }).join('\n');
+                },
+
+                // 继续使用原有日志解析器，不改变颜色、格式和高亮规则。
+                parsedLogContent() {
+                    return LogParser.parse(this.filteredLogContent);
+                },
+
                 activeRun() {
                     return this.jobDetail?.history.find(r => r.build_id === this.activeLogId) || null;
                 },
@@ -689,7 +805,7 @@
                 this.pollTimer = setInterval(this.loadData, 2000);
                 // 实时更新当前时间计算运行时长
                 this.nowTimer = setInterval(() => {
-                    this.now = new Date();
+                    this.now = Math.floor(Date.now() / 1000);
                 }, 1000);
                 window.addEventListener('keydown', this.handleKeydown);
                 fetch('/api/version')
@@ -705,6 +821,33 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                scrollToBottom() {
+                    const boxId = this.isTerminalMaximized
+                        ? 'terminal-box-max'
+                        : 'terminal-box';
+
+                    const box = document.getElementById(boxId);
+
+                    if (box) {
+                        box.scrollTop = box.scrollHeight;
+                    }
+                },
+                // 切换 DAG 日志标签页，不重新请求后端。
+                selectDagLogTab(tab) {
+                    this.activeDagLogTab = tab;
+
+                    this.$nextTick(() => {
+                        const boxId = this.isTerminalMaximized
+                            ? 'terminal-box-max'
+                            : 'terminal-box';
+
+                        const box = document.getElementById(boxId);
+
+                        if (box) {
+                            box.scrollTop = box.scrollHeight;
+                        }
+                    });
+                },
                 updateTitle() {
                         if (this.currentView !== 'detail' || !this.activeJobName) {
                             if (document.title !== 'Gokins - Butterfly') {
@@ -1216,9 +1359,10 @@
 
                 // 计算倒计时字符串
                 getCountdown(nextTs) {
-                    const diff = nextTs - Math.floor(Date.now() / 1000);
-                    if (diff <= 0) return "计算中...";
-                    
+                    const diff = nextTs - this.now;
+
+                    if (diff <= 0) return '计算中...';
+
                     const d = Math.floor(diff / 86400);
                     const h = Math.floor((diff % 86400) / 3600);
                     const m = Math.floor((diff % 3600) / 60);
@@ -1226,7 +1370,8 @@
 
                     if (d > 0) return `${d}天 ${h}h`;
                     if (h > 0) return `${h}h ${m}m`;
-                    if (m > 0) return `${m}m ${s}s`; // 1小时内显示秒，动感一点
+                    if (m > 0) return `${m}m ${s}s`;
+
                     return `${s}s`;
                 },
                 async deleteJob() {
@@ -1292,9 +1437,12 @@
                 },
 
                 // confirmRun：执行后记住本次参数
+                // 执行任务并记住本次运行参数
                 async confirmRun() {
-                    this._saveLastParams(this.activeJobName, this.runParams);  // ✅ 保存本次参数
+                    // 1. 保存本次运行参数，供下次自动填充
+                    this._saveLastParams(this.activeJobName, this.runParams);
 
+                    // 2. 提交任务执行请求
                     await Auth.fetch('/api/run', {
                         method: 'POST',
                         body: JSON.stringify({
@@ -1303,8 +1451,13 @@
                         })
                     });
 
+                    // 3. 关闭运行面板
                     this.showRunPanel = false;
+
+                    // 4. 重置历史记录分页
                     this.historyPage = 1;
+
+                    // 5. 刷新任务数据，并自动打开最新构建日志
                     this.loadData().then(() => {
                         if (this.jobDetail?.history.length > 0) {
                             this.selectLog(this.jobDetail.history[0].build_id);
@@ -1388,6 +1541,7 @@
                     this.logContent = '';
                     this.isTerminalMaximized = false;
                     this.clearLogPoll();
+                    this.logRequestId++;
                     this.updateTitle(); // 👈 替换原有的 document.title = 'Gokins - Butterfly'
                     if (push && window.location.pathname !== '/') {
                         history.pushState(null, '', '/');
@@ -1403,7 +1557,7 @@
                     this.historyPage = 1;
                     this.isTerminalMaximized = false;
                     this.clearLogPoll();
-
+                    this.logRequestId++;
                     if (push && window.location.pathname !== '/' + name) {
                         history.pushState({ jobName: name }, '', '/' + encodeURIComponent(name));
                     }
@@ -1420,24 +1574,6 @@
                             this.showRunPanel = true;
                             this.initRunParams(job);  // ✅ 替换原来的手动赋值
                         });
-                },
-
-                async confirmRun() {
-                    await Auth.fetch('/api/run', {
-                        method: 'POST',
-                        body: JSON.stringify({
-                            job_name: this.activeJobName,
-                            params: this.runParams
-                        })
-                    });
-
-                    this.showRunPanel = false;
-                    this.historyPage = 1;
-                    this.loadData().then(() => {
-                        if (this.jobDetail?.history.length > 0) {
-                            this.selectLog(this.jobDetail.history[0].build_id);
-                        }
-                    });
                 },
 
                 async stopJob() {
@@ -1458,44 +1594,65 @@
 
                 // 1. 修改 selectLog，增加一个 forceScroll 参数用于首次点击强制滚到底部
                 selectLog(buildId) {
+                    this.logRequestId++;
                     this.activeLogId = buildId;
-                    this.refreshLog(true); // 首次切换日志，强制滚动到底部
+                    this.activeDagLogTab = 'ALL';
+
                     this.clearLogPoll();
-                    // 定时轮询时，不强制滚动（依靠内部的触底检测）
-                    this.logPollTimer = setInterval(() => this.refreshLog(false), 1500); 
+                    this.refreshLog(true);
+
+                    this.logPollTimer = setInterval(() => this.refreshLog(false), 1500);
                 },
 
                 // 2. 修改 refreshLog，增加是否在底部的检测
                 async refreshLog(forceScroll = false) {
-                    if (!this.activeLogId) return;
+                    const buildId = this.activeLogId;
+                    const jobName = this.activeJobName;
+                    const fullLog = this.isFullLog;
+                    const requestId = ++this.logRequestId;
 
-                    // 获取滚动框 DOM
-                    const boxId = this.isTerminalMaximized ? 'terminal-box-max' : 'terminal-box';
+                    if (!buildId || !jobName) return;
+
+                    const boxId = this.isTerminalMaximized
+                        ? 'terminal-box-max'
+                        : 'terminal-box';
+
                     const box = document.getElementById(boxId);
-                    
-                    // 判断当前滚动条是否在最底部（允许 50px 的误差，防止滚动不彻底）
+
                     let isAtBottom = true;
+
                     if (box) {
-                        isAtBottom = (box.scrollHeight - box.scrollTop - box.clientHeight) < 50;
+                        isAtBottom =
+                            box.scrollHeight - box.scrollTop - box.clientHeight < 50;
                     }
 
-                    // 拉取最新日志
-                    // ★ 关键：根据 isFullLog 状态决定是否请求全量
-                    const res = await Auth.fetch(`/api/logs?name=${encodeURIComponent(this.activeJobName)}&build_id=${this.activeLogId}&full=${this.isFullLog}`);
-                    this.logContent = await res.text();                    
+                    try {
+                        const res = await Auth.fetch(
+                            `/api/logs?name=${encodeURIComponent(jobName)}&build_id=${buildId}&full=${fullLog}`
+                        );
 
-                    // 核心修复：只有当 [首次点击] 或 [用户本来就停留在底部] 时，才执行自动向下滚动
-                    if (forceScroll || isAtBottom) {
-                        this.scrollToBottom();
+                        if (!res.ok) return;
+
+                        const content = await res.text();
+
+                        // 防止旧构建、旧任务、旧日志模式的请求覆盖新数据。
+                        if (
+                            requestId !== this.logRequestId ||
+                            this.activeLogId !== buildId ||
+                            this.activeJobName !== jobName ||
+                            this.isFullLog !== fullLog
+                        ) {
+                            return;
+                        }
+
+                        this.logContent = content;
+
+                        if (forceScroll || isAtBottom) {
+                            this.$nextTick(() => this.scrollToBottom());
+                        }
+                    } catch (e) {
+                        console.error('刷新日志失败:', e);
                     }
-                },
-
-                // (保持原有的 scrollToBottom 和 clearLogPoll 不变)
-                scrollToBottom() {
-                    this.$nextTick(() => {
-                        const box = document.getElementById(this.isTerminalMaximized ? 'terminal-box-max' : 'terminal-box');
-                        if (box) box.scrollTop = box.scrollHeight;
-                    });
                 },
 
                 clearLogPoll() {
