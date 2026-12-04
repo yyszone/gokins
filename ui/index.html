@@ -165,7 +165,7 @@
                                     #{{ run.build_id }}
                                     <span v-if="run.display_name" class="history-display-name">{{ run.display_name }}</span>
                                 </div>
-                                <div class="history-subtitle truncate">{{ formatTime(run.start_time) }}</div>
+                                <div class="history-subtitle truncate">{{ formatDateTime(run.start_time) }}</div>
                             </div>
 
                             <div class="history-duration" :class="run.status === 'RUNNING' ? 'text-blue-500 font-bold' : 'text-gray-400'">
@@ -2043,11 +2043,69 @@
                 },
 
                 // 增加一个格式化显示时间的函数
-                formatTime(ts) {
-                    if (!ts) return '--:--:--';
-                    const d = new Date(ts * 1000);
-                    return d.toTimeString().substring(0, 8);
+                formatDateTime(time) {
+                    if (time === null || time === undefined || time === '') return '';
+                    let date;
+                    // 1. 处理 Unix 时间戳（兼容秒和毫秒）
+                    if (typeof time === 'number' || /^\d+$/.test(String(time))) {
+                        let timestamp = Number(time);
+
+                        // 10 位左右的秒级时间戳转换为毫秒
+                        if (timestamp < 100000000000) {
+                            timestamp *= 1000;
+                        }
+                        date = new Date(timestamp);
+                    } else {
+                        // 2. 处理日期字符串
+                        let dateStr = String(time).trim();
+                        // 没有时区标记的日期字符串，按北京时间解析
+                        if (
+                            /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(dateStr) &&
+                            !/(Z|[+-]\d{2}:?\d{2})$/i.test(dateStr)
+                        ) {
+                            dateStr = dateStr.replace(' ', 'T') + '+08:00';
+                        }
+
+                        date = new Date(dateStr);
+                    }
+                    if (isNaN(date.getTime())) return '';
+                    const options = {
+                        timeZone: 'Asia/Shanghai',
+                        hour12: false
+                    };
+                    const parts = new Intl.DateTimeFormat('zh-CN', {
+                        ...options,
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit'
+                    }).formatToParts(date);
+                    const get = type => parts.find(p => p.type === type)?.value || '';
+                    const year = get('year');
+                    const month = get('month');
+                    const day = get('day');
+                    const timeStr = `${get('hour')}:${get('minute')}:${get('second')}`;
+
+                    // 获取北京时间的今天日期
+                    const todayParts = new Intl.DateTimeFormat('en-CA', {
+                        timeZone: 'Asia/Shanghai',
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit'
+                    }).formatToParts(new Date());
+                    const today = todayParts
+                        .filter(p => ['year', 'month', 'day'].includes(p.type))
+                        .map(p => p.value)
+                        .join('-');
+
+                    const dateStr = `${year}-${month}-${day}`;
+                    return dateStr === today
+                        ? `今天 ${timeStr}`
+                        : `${dateStr} ${timeStr}`;
                 },
+
                 getNotifyIcon(t) {
                     return { dingtalk: '🔔', email: '📧', wecom: '💬', webhook: '🔗' }[t] || '📡';
                 },
