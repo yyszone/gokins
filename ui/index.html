@@ -612,7 +612,7 @@
                                     @click="updateShellActiveLine"
                                     @keyup="updateShellActiveLine"
                                     @input="updateShellActiveLine"
-                                    @keydown.tab.prevent="insertShellTab"></textarea>
+                                    @keydown.tab.prevent="handleShellTab"></textarea>
                             </div>
 
                             <!-- 底部状态栏 -->
@@ -673,6 +673,10 @@
                     shellReplace: '',
                     shellMatchCount: 0,
                     shellActiveLine: 1,
+                    // Shell 编辑器撤销 / 重做历史
+                    shellUndoStack: [],
+                    shellRedoStack: [],
+                    shellHistoryIgnoreValue: null,
                     // 用户信息
                     currentUser: localStorage.getItem('gokins_user') || 'Admin',
                     // 视图控制
@@ -787,6 +791,30 @@
                     return Math.max(1, Math.ceil((this.jobDetail?.history.length || 0) / 20));
                 }
             },
+
+            watch: {
+                'editForm.execute_shell'(newValue, oldValue) {
+                    if (newValue === oldValue) return;
+
+                    // 撤销 / 重做操作本身不再记录为新操作
+                    if (this.shellHistoryIgnoreValue === newValue) {
+                        this.shellHistoryIgnoreValue = null;
+                        return;
+                    }
+
+                    if (!this.showEditModal) return;
+
+                    this.shellUndoStack.push(oldValue || '');
+
+                    // 最多保留 200 个撤销步骤
+                    if (this.shellUndoStack.length > 200) {
+                        this.shellUndoStack.shift();
+                    }
+
+                    // 新编辑操作会清空重做历史
+                    this.shellRedoStack = [];
+                }
+            },
             async mounted() {
                 // 监听浏览器前进后退按钮
                 window.addEventListener('popstate', this.handlePopState);
@@ -821,6 +849,60 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+            // 重置 Shell 撤销历史
+                resetShellHistory() {
+                    this.shellUndoStack = [];
+                    this.shellRedoStack = [];
+                    this.shellHistoryIgnoreValue = null;
+                },
+
+                // Ctrl + Z：撤销
+                undoShell() {
+                    const textarea = this.$refs.shellTextarea;
+                    if (!textarea || this.shellUndoStack.length === 0) return;
+
+                    const currentValue = this.editForm.execute_shell || '';
+                    const previousValue = this.shellUndoStack.pop();
+
+                    this.shellRedoStack.push(currentValue);
+                    this.shellHistoryIgnoreValue = previousValue;
+
+                    this.editForm.execute_shell = previousValue;
+
+                    this.$nextTick(() => {
+                        const position = Math.min(textarea.selectionStart, previousValue.length);
+
+                        textarea.focus();
+                        textarea.setSelectionRange(position, position);
+
+                        this.updateShellActiveLine();
+                        this.syncShellEditorScroll();
+                    });
+                },
+
+                // Ctrl + Y / Ctrl + Shift + Z：重做
+                redoShell() {
+                    const textarea = this.$refs.shellTextarea;
+                    if (!textarea || this.shellRedoStack.length === 0) return;
+
+                    const currentValue = this.editForm.execute_shell || '';
+                    const nextValue = this.shellRedoStack.pop();
+
+                    this.shellUndoStack.push(currentValue);
+                    this.shellHistoryIgnoreValue = nextValue;
+
+                    this.editForm.execute_shell = nextValue;
+
+                    this.$nextTick(() => {
+                        const position = Math.min(textarea.selectionStart, nextValue.length);
+
+                        textarea.focus();
+                        textarea.setSelectionRange(position, position);
+
+                        this.updateShellActiveLine();
+                        this.syncShellEditorScroll();
+                    });
+                },
                 scrollToBottom() {
                     const boxId = this.isTerminalMaximized
                         ? 'terminal-box-max'
@@ -1090,25 +1172,129 @@
                     this.shellActiveLine = beforeCursor.split('\n').length;
                 },
 
-                // Tab 键插入缩进
-                insertShellTab() {
+                // 对文本进行批量缩进或反缩进
+                transformShellIndent(text, outdent = false) {
+                    return text.split('\n').map(line => {
+                        if (!outdent) {
+                            return '    ' + line;
+                        }
+
+                        // 优先删除一个 Tab
+                        if (line.startsWith('\t')) {
+                            return line.slice(1);
+                        }
+
+                        // 否则删除最多 4 个空格
+                        const match = line.match(/^ {1,4}/);
+                        return match ? line.slice(match[0].length) : line;
+                    }).join('\n');
+                },
+
+                // 计算文本经过缩进处理后的长度，用于恢复选区
+                getShellIndentOffset(text, outdent = false) {
+                    return this.transformShellIndent(text, outdent).length;
+                },
+
+                // Tab / Shift + Tab
+                handleShellTab(event) {
                     const textarea = this.$refs.shellTextarea;
                     if (!textarea) return;
 
+                    const value = this.editForm.execute_shell || '';
                     const start = textarea.selectionStart;
                     const end = textarea.selectionEnd;
-                    const value = this.editForm.execute_shell || '';
+                    const outdent = event.shiftKey;
 
+                    // 没有选中内容：Tab 插入 4 个空格
+                    if (start === end && !outdent) {
+                        this.editForm.execute_shell =
+                            value.slice(0, start) +
+                            '    ' +
+                            value.slice(end);
+
+                        this.$nextTick(() => {
+                            textarea.focus();
+                            textarea.setSelectionRange(start + 4, start + 4);
+                            this.updateShellActiveLine();
+                            this.syncShellEditorScroll();
+                        });
+
+                        return;
+                    }
+
+                    // 没有选中内容：Shift + Tab 删除光标前的缩进
+                    if (start === end && outdent) {
+                        const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+                        const beforeCursor = value.slice(lineStart, start);
+
+                        let removeCount = 0;
+
+                        if (beforeCursor.endsWith('\t')) {
+                            removeCount = 1;
+                        } else {
+                            const match = beforeCursor.match(/ {1,4}$/);
+                            removeCount = match ? match[0].length : 0;
+                        }
+
+                        if (!removeCount) return;
+
+                        const newPosition = start - removeCount;
+
+                        this.editForm.execute_shell =
+                            value.slice(0, newPosition) +
+                            value.slice(start);
+
+                        this.$nextTick(() => {
+                            textarea.focus();
+                            textarea.setSelectionRange(newPosition, newPosition);
+                            this.updateShellActiveLine();
+                            this.syncShellEditorScroll();
+                        });
+
+                        return;
+                    }
+
+                    // 多行选区：找到选中区域涉及的完整行
+                    const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+                    const lineEndIndex = value.indexOf('\n', end);
+                    const lineEnd = lineEndIndex === -1 ? value.length : lineEndIndex;
+
+                    const selectedText = value.slice(lineStart, lineEnd);
+
+                    // 批量缩进 / 反缩进
+                    const newText = this.transformShellIndent(selectedText, outdent);
+
+                    // 计算选区相对位置变化
+                    const relativeStart = start - lineStart;
+                    const relativeEnd = end - lineStart;
+
+                    const newStart =
+                        lineStart +
+                        this.getShellIndentOffset(
+                            selectedText.slice(0, relativeStart),
+                            outdent
+                        );
+
+                    const newEnd =
+                        lineStart +
+                        this.getShellIndentOffset(
+                            selectedText.slice(0, relativeEnd),
+                            outdent
+                        );
+
+                    // 替换选中的完整行
                     this.editForm.execute_shell =
-                        value.slice(0, start) + '    ' + value.slice(end);
+                        value.slice(0, lineStart) +
+                        newText +
+                        value.slice(lineEnd);
 
                     this.$nextTick(() => {
                         textarea.focus();
-                        textarea.setSelectionRange(start + 4, start + 4);
+                        textarea.setSelectionRange(newStart, newEnd);
                         this.updateShellActiveLine();
+                        this.syncShellEditorScroll();
                     });
                 },
-
                 // 全屏 / 还原：将编辑器节点临时挂到 body，脱离 modal-card 的
                 // transform / backdrop-filter 层叠上下文，确保真正覆盖整个视口。
                 toggleShellMaximized() {
@@ -1204,27 +1390,69 @@
                 },
 
                 // 查找下一个
+                // 搜索命中后跳转到对应位置
+                // 搜索命中后跳转到对应位置
+                jumpToShellMatch(start, end) {
+                    const textarea = this.$refs.shellTextarea;
+                    if (!textarea) return;
+
+                    this.$nextTick(() => {
+                        // 确保编辑器获得焦点
+                        textarea.focus();
+
+                        // 选中搜索结果
+                        textarea.setSelectionRange(start, end);
+
+                        // 计算命中位置所在的逻辑行
+                        const codeBeforeMatch = textarea.value.slice(0, start);
+                        const line = codeBeforeMatch.split('\n').length;
+
+                        // 获取编辑器实际行高
+                        const style = window.getComputedStyle(textarea);
+                        let lineHeight = parseFloat(style.lineHeight);
+
+                        if (!Number.isFinite(lineHeight)) {
+                            const fontSize = parseFloat(style.fontSize) || 14;
+                            lineHeight = fontSize * 1.5;
+                        }
+
+                        // 将命中行滚动到编辑器中间附近
+                        const targetScrollTop = Math.max(
+                            0,
+                            (line - 1) * lineHeight - textarea.clientHeight / 2
+                        );
+
+                        textarea.scrollTop = targetScrollTop;
+
+                        // 同步行号栏和高亮层
+                        this.updateShellActiveLine();
+                        this.syncShellEditorScroll();
+
+                        // 再次设置选区，防止焦点变化造成选区丢失
+                        textarea.setSelectionRange(start, end);
+                    });
+                },
+
+                // 查找下一个
                 findNextShell() {
                     const textarea = this.$refs.shellTextarea;
                     const search = this.shellSearch;
 
                     if (!textarea || !search) return;
 
+                    const code = this.editForm.execute_shell || '';
                     this.countShellMatches();
 
-                    const code = this.editForm.execute_shell || '';
                     let index = code.indexOf(search, textarea.selectionEnd);
 
+                    // 到达末尾后从头开始
                     if (index === -1) {
                         index = code.indexOf(search, 0);
                     }
 
                     if (index === -1) return;
 
-                    textarea.focus();
-                    textarea.setSelectionRange(index, index + search.length);
-
-                    this.updateShellActiveLine();
+                    this.jumpToShellMatch(index, index + search.length);
                 },
 
                 // 查找上一个
@@ -1234,23 +1462,23 @@
 
                     if (!textarea || !search) return;
 
+                    const code = this.editForm.execute_shell || '';
                     this.countShellMatches();
 
-                    const code = this.editForm.execute_shell || '';
-                    let index = code.lastIndexOf(search, Math.max(0, textarea.selectionStart - 1));
+                    let index = code.lastIndexOf(
+                        search,
+                        Math.max(0, textarea.selectionStart - 1)
+                    );
 
+                    // 到达开头后从末尾开始
                     if (index === -1) {
                         index = code.lastIndexOf(search);
                     }
 
                     if (index === -1) return;
 
-                    textarea.focus();
-                    textarea.setSelectionRange(index, index + search.length);
-
-                    this.updateShellActiveLine();
+                    this.jumpToShellMatch(index, index + search.length);
                 },
-
                 // 替换当前选中内容
                 replaceShellMatch() {
                     const textarea = this.$refs.shellTextarea;
@@ -1694,6 +1922,11 @@
                         };
                     }
                     this.showEditModal = true;
+
+                    // 每次打开编辑窗口，都从当前脚本状态开始记录
+                    this.$nextTick(() => {
+                        this.resetShellHistory();
+                    });
                 },
 
                 async saveJob() {
@@ -1824,6 +2057,31 @@
                 
                 
                 handleKeydown(e) {
+                   // Shell 编辑器快捷键
+                    const textarea = this.$refs.shellTextarea;
+
+                    if (
+                        this.showEditModal &&
+                        textarea &&
+                        document.activeElement === textarea &&
+                        (e.ctrlKey || e.metaKey)
+                    ) {
+                        const key = e.key.toLowerCase();
+
+                        // Ctrl + Z：撤销
+                        if (key === 'z' && !e.shiftKey) {
+                            e.preventDefault();
+                            this.undoShell();
+                            return;
+                        }
+
+                        // Ctrl + Y 或 Ctrl + Shift + Z：重做
+                        if (key === 'y' || (key === 'z' && e.shiftKey)) {
+                            e.preventDefault();
+                            this.redoShell();
+                            return;
+                        }
+                    }
                     if (e.key === 'Escape') {
                         if (this.isShellMaximized) {
                             this.toggleShellMaximized();
