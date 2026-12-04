@@ -20,6 +20,12 @@ build-all: build build-arm64
 build-arm64:
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -ldflags "$(FLAGS)" -o gokins-arm64 .
 
+# 新增：编译 Linux arm32 (ARMv7, 如玩客云 S805 / 树莓派 32 位)
+.PHONY: build-armv7
+build-armv7:
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -ldflags "$(FLAGS)" -o gokins-armv7 .
+
+
 # 新增：编译 Windows amd64 (x86_64) 版本
 .PHONY: build-windows-amd64
 build-windows-amd64:
@@ -32,7 +38,7 @@ build-windows-arm64:
 
 # 新增：一键全平台交叉编译（Linux 本机/arm64 + Windows amd64/arm64）
 .PHONY: build-all-platforms
-build-all-platforms: build build-arm64 build-windows-amd64 build-windows-arm64
+build-all-platforms: build build-arm64 build-armv7 build-windows-amd64 build-windows-arm64
 
 # 快速运行
 .PHONY: run
