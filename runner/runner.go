@@ -1,4 +1,3 @@
-
 package runner
 
 import (
@@ -25,7 +24,6 @@ const logsDir = "logs"
 var (
 	cancelFunc  = make(map[string]context.CancelFunc)
 	runningCmds = make(map[string]*exec.Cmd)
-	jobQueues   sync.Map
 	logCache    sync.Map
 	mutex       sync.RWMutex
 )
@@ -37,11 +35,6 @@ type logCacheEntry struct {
 
 func Init() {
 	_ = os.MkdirAll(logsDir, 0755)
-}
-
-func getJobLock(jobName string) *sync.Mutex {
-	v, _ := jobQueues.LoadOrStore(jobName, &sync.Mutex{})
-	return v.(*sync.Mutex)
 }
 
 // createTempBatch 创建 Windows 临时 BAT 文件，统一使用 CRLF。
@@ -191,21 +184,21 @@ func (s *safeLogWriter) startAutoFlush(interval time.Duration) func() {
 }
 
 func isEnvironmentParameter(paramType string) bool {
-    t := strings.ToLower(strings.TrimSpace(paramType))
-    t = strings.ReplaceAll(t, "-", "_")
-    t = strings.ReplaceAll(t, " ", "_")
+	t := strings.ToLower(strings.TrimSpace(paramType))
+	t = strings.ReplaceAll(t, "-", "_")
+	t = strings.ReplaceAll(t, " ", "_")
 
-    switch t {
-    case "environment",
-        "env",
-        "environment_variable",
-        "environment_variables",
-        "env_variable",
-        "env_variables":
-        return true
-    default:
-        return false
-    }
+	switch t {
+	case "environment",
+		"env",
+		"environment_variable",
+		"environment_variables",
+		"env_variable",
+		"env_variables":
+		return true
+	default:
+		return false
+	}
 }
 
 // parseJobEnvironment 统一解析本次构建的环境变量。
@@ -338,347 +331,348 @@ func buildCommandEnvironment(job models.Job, buildID int, envMap map[string]stri
 	return env
 }
 
-// Execute 异步执行任务，同名任务自动排队。
+// Execute 保留旧接口：调用方仍可直接触发任务，实际执行交由队列管理。
 func Execute(job models.Job, params map[string]string) {
-	go func() {
-		lock := getJobLock(job.JobName)
-		lock.Lock()
-		defer lock.Unlock()
+	if _, err := Enqueue(job, params, time.Time{}); err != nil {
+		fmt.Printf("[Queue] 任务入队失败 Job=%s: %v\n", job.JobName, err)
+	}
+}
 
-		// ── 1. 初始化构建记录 ──────────────────────────────
-		buildID := store.NextBuildID(job.JobName)
+// executeNow 执行一个已经从队列取出的任务；同一 Job 由单独 worker 串行调用。
+func executeNow(job models.Job, params map[string]string) {
+	// ── 1. 初始化构建记录 ──────────────────────────────
+	buildID := store.NextBuildID(job.JobName)
 
-		jobLogDir := filepath.Join(logsDir, job.JobName)
-		if err := os.MkdirAll(jobLogDir, 0755); err != nil {
-			fmt.Printf("无法创建日志目录: %v\n", err)
-			return
-		}
+	jobLogDir := filepath.Join(logsDir, job.JobName)
+	if err := os.MkdirAll(jobLogDir, 0755); err != nil {
+		fmt.Printf("无法创建日志目录: %v\n", err)
+		return
+	}
 
-		logFileName := filepath.Join(jobLogDir, fmt.Sprintf("%d.log", buildID))
+	logFileName := filepath.Join(jobLogDir, fmt.Sprintf("%d.log", buildID))
 
-		logFile, err := os.OpenFile(
-			logFileName,
-			os.O_CREATE|os.O_WRONLY|os.O_TRUNC,
-			0644,
+	logFile, err := os.OpenFile(
+		logFileName,
+		os.O_CREATE|os.O_WRONLY|os.O_TRUNC,
+		0644,
+	)
+	if err != nil {
+		fmt.Printf("无法创建日志文件: %v\n", err)
+		return
+	}
+
+	// ── 2. 日志系统 ────────────────────────────────────
+	safeLog := &safeLogWriter{
+		writer: bufio.NewWriterSize(logFile, 32*1024),
+	}
+
+	stopLogFlush := safeLog.startAutoFlush(100 * time.Millisecond)
+
+	defer func() {
+		stopLogFlush()
+		_ = logFile.Close()
+	}()
+
+	store.AddHistory(models.BuildRecord{
+		BuildID:   buildID,
+		JobName:   job.JobName,
+		StartTime: time.Now().Unix(),
+		Status:    "RUNNING",
+		LogFile:   logFileName,
+	})
+
+	notify.Dispatch(job.JobName, buildID, notify.EventStart, "")
+	store.RecordBuildStart(job.JobName)
+
+	// ── 3. Context 和取消管理 ──────────────────────────
+	var ctx context.Context
+	var cancel context.CancelFunc
+
+	timeoutMins := store.GetJobTimeout(job.JobName)
+
+	if timeoutMins > 0 {
+		ctx, cancel = context.WithTimeout(
+			context.Background(),
+			time.Duration(timeoutMins)*time.Minute,
 		)
-		if err != nil {
-			fmt.Printf("无法创建日志文件: %v\n", err)
-			return
-		}
 
-		// ── 2. 日志系统 ────────────────────────────────────
-		safeLog := &safeLogWriter{
-			writer: bufio.NewWriterSize(logFile, 32*1024),
-		}
+		safeLog.WriteLine("SYSTEM", fmt.Sprintf(
+			"⏱ 已启用任务超时控制限制，最大运行时间: %d 分钟",
+			timeoutMins,
+		))
+	} else {
+		ctx, cancel = context.WithCancel(context.Background())
+	}
 
-		stopLogFlush := safeLog.startAutoFlush(100 * time.Millisecond)
+	mutex.Lock()
+	cancelFunc[job.JobName] = cancel
+	mutex.Unlock()
 
-		defer func() {
-			stopLogFlush()
-			_ = logFile.Close()
-		}()
-
-		store.AddHistory(models.BuildRecord{
-			BuildID:   buildID,
-			JobName:   job.JobName,
-			StartTime: time.Now().Unix(),
-			Status:    "RUNNING",
-			LogFile:   logFileName,
-		})
-
-		notify.Dispatch(job.JobName, buildID, notify.EventStart, "")
-		store.RecordBuildStart(job.JobName)
-
-		// ── 3. Context 和取消管理 ──────────────────────────
-		var ctx context.Context
-		var cancel context.CancelFunc
-
-		timeoutMins := store.GetJobTimeout(job.JobName)
-
-		if timeoutMins > 0 {
-			ctx, cancel = context.WithTimeout(
-				context.Background(),
-				time.Duration(timeoutMins)*time.Minute,
-			)
-
-			safeLog.WriteLine("SYSTEM", fmt.Sprintf(
-				"⏱ 已启用任务超时控制限制，最大运行时间: %d 分钟",
-				timeoutMins,
-			))
-		} else {
-			ctx, cancel = context.WithCancel(context.Background())
-		}
-
+	defer func() {
 		mutex.Lock()
-		cancelFunc[job.JobName] = cancel
+		delete(cancelFunc, job.JobName)
+		delete(runningCmds, job.JobName)
 		mutex.Unlock()
 
-		defer func() {
-			mutex.Lock()
-			delete(cancelFunc, job.JobName)
-			delete(runningCmds, job.JobName)
-			mutex.Unlock()
+		cancel()
+	}()
 
-			cancel()
-		}()
+	// ── 4. 环境变量解析 ────────────────────────────────
 
-		// ── 4. 环境变量解析 ────────────────────────────────
+	envMap := parseJobEnvironment(job, params)
 
-		envMap := parseJobEnvironment(job, params)
+	if len(envMap) > 0 {
+		envNames := make([]string, 0, len(envMap))
 
-		if len(envMap) > 0 {
-			envNames := make([]string, 0, len(envMap))
-
-			for k := range envMap {
-				envNames = append(envNames, k)
-			}
-
-			sort.Strings(envNames)
-
-			safeLog.WriteLine("ENV", fmt.Sprintf(
-				"已解析 %d 个环境变量: %s",
-				len(envNames),
-				strings.Join(envNames, ", "),
-			))
+		for k := range envMap {
+			envNames = append(envNames, k)
 		}
 
-		// 本次构建固定一份环境变量，DAG 子任务共享。
-		commandEnv := buildCommandEnvironment(job, buildID, envMap)
+		sort.Strings(envNames)
 
-		// ── 5. 执行任务 ────────────────────────────────────
-		var execErr error
+		safeLog.WriteLine("ENV", fmt.Sprintf(
+			"已解析 %d 个环境变量: %s",
+			len(envNames),
+			strings.Join(envNames, ", "),
+		))
+	}
 
-		if len(job.DagTasks) > 0 {
-			// ═══════════════ DAG 模式 ═══════════════════════
-			safeLog.WriteLine(
-				"DAG",
-				fmt.Sprintf("=== 🧬 启动 DAG 工作流 (共 %d 个任务) ===", len(job.DagTasks)),
-			)
+	// 本次构建固定一份环境变量，DAG 子任务共享。
+	commandEnv := buildCommandEnvironment(job, buildID, envMap)
 
-			executeSingleTask := func(
-				taskCtx context.Context,
-				task models.DagTask,
-			) error {
-				script := strings.Join(task.Script, "\n")
-				script = expandEnvironmentPlaceholders(script, envMap)
+	// ── 5. 执行任务 ────────────────────────────────────
+	var execErr error
 
-				safeLog.WriteLine(task.Name, "🚀 开始执行...")
+	if len(job.DagTasks) > 0 {
+		// ═══════════════ DAG 模式 ═══════════════════════
+		safeLog.WriteLine(
+			"DAG",
+			fmt.Sprintf("=== 🧬 启动 DAG 工作流 (共 %d 个任务) ===", len(job.DagTasks)),
+		)
 
-				cmd, cleanup, err := newShellCommand(taskCtx, script)
-				if err != nil {
-					safeLog.WriteLine(task.Name, fmt.Sprintf(
-						"创建临时脚本失败: %v", err,
-					))
-					return err
-				}
-				defer cleanup()
-
-				cmd.Env = commandEnv
-
-				stdoutPipe, err := cmd.StdoutPipe()
-				if err != nil {
-					safeLog.WriteLine(task.Name, fmt.Sprintf(
-						"创建 stdout 管道失败: %v", err,
-					))
-					return err
-				}
-
-				stderrPipe, err := cmd.StderrPipe()
-				if err != nil {
-					safeLog.WriteLine(task.Name, fmt.Sprintf(
-						"创建 stderr 管道失败: %v", err,
-					))
-					return err
-				}
-
-				if err := cmd.Start(); err != nil {
-					safeLog.WriteLine(task.Name, fmt.Sprintf(
-						"❌ 启动失败: %v", err,
-					))
-					return err
-				}
-
-				stopProcessWatch := watchProcess(taskCtx, cmd.Process)
-
-				streamWithPrefix := func(r io.Reader) {
-					reader := bufio.NewReaderSize(r, 16*1024)
-
-					for {
-						line, readErr := reader.ReadString('\n')
-
-						if len(line) > 0 {
-							line = strings.TrimRight(line, "\r\n")
-							if line != "" {
-								safeLog.WriteLine(task.Name, line)
-							}
-						}
-
-						if readErr != nil {
-							break
-						}
-					}
-				}
-
-				var wg sync.WaitGroup
-				wg.Add(2)
-
-				go func() {
-					defer wg.Done()
-					streamWithPrefix(stdoutPipe)
-				}()
-
-				go func() {
-					defer wg.Done()
-					streamWithPrefix(stderrPipe)
-				}()
-
-				wg.Wait()
-
-				waitErr := cmd.Wait()
-				stopProcessWatch()
-
-				if waitErr != nil {
-					safeLog.WriteLine(task.Name, fmt.Sprintf(
-						"❌ 执行失败: %v", waitErr,
-					))
-					return waitErr
-				}
-
-				safeLog.WriteLine(task.Name, "✅ 完成")
-				return nil
-			}
-
-			execErr = executeDAG(ctx, job.DagTasks, executeSingleTask)
-
-		} 
-		if execErr == nil && ctx.Err() == nil && len(job.ExecuteShell) > 0  {
-			// ═══════════════ 普通 Shell 模式 ════════════════
-			script := strings.Join(job.ExecuteShell, "\n")
+		executeSingleTask := func(
+			taskCtx context.Context,
+			task models.DagTask,
+		) error {
+			script := strings.Join(task.Script, "\n")
 			script = expandEnvironmentPlaceholders(script, envMap)
 
-			cmd, cleanup, err := newShellCommand(ctx, script)
+			safeLog.WriteLine(task.Name, "🚀 开始执行...")
+
+			cmd, cleanup, err := newShellCommand(taskCtx, script)
 			if err != nil {
-				execErr = fmt.Errorf("创建 Shell 脚本失败: %w", err)
-			} else {
-				defer cleanup()
+				safeLog.WriteLine(task.Name, fmt.Sprintf(
+					"创建临时脚本失败: %v", err,
+				))
+				return err
+			}
+			defer cleanup()
 
-				cmd.Env = commandEnv
+			cmd.Env = commandEnv
 
-				stdoutPipe, pipeErr := cmd.StdoutPipe()
-				if pipeErr != nil {
-					execErr = fmt.Errorf("创建 stdout 管道失败: %w", pipeErr)
-				}
+			stdoutPipe, err := cmd.StdoutPipe()
+			if err != nil {
+				safeLog.WriteLine(task.Name, fmt.Sprintf(
+					"创建 stdout 管道失败: %v", err,
+				))
+				return err
+			}
 
-				if execErr == nil {
-					stderrPipe, pipeErr := cmd.StderrPipe()
-					if pipeErr != nil {
-						execErr = fmt.Errorf("创建 stderr 管道失败: %w", pipeErr)
-					} else {
-						mutex.Lock()
-						runningCmds[job.JobName] = cmd
-						mutex.Unlock()
+			stderrPipe, err := cmd.StderrPipe()
+			if err != nil {
+				safeLog.WriteLine(task.Name, fmt.Sprintf(
+					"创建 stderr 管道失败: %v", err,
+				))
+				return err
+			}
 
-						safeLog.WriteLine("SYSTEM", "=== 📜 开始执行 Shell 脚本 ===")
+			if err := cmd.Start(); err != nil {
+				safeLog.WriteLine(task.Name, fmt.Sprintf(
+					"❌ 启动失败: %v", err,
+				))
+				return err
+			}
 
-						if startErr := cmd.Start(); startErr != nil {
-							execErr = fmt.Errorf("启动 Shell 失败: %w", startErr)
-						} else {
-							stopProcessWatch := watchProcess(ctx, cmd.Process)
+			stopProcessWatch := watchProcess(taskCtx, cmd.Process)
 
-							var wg sync.WaitGroup
-							wg.Add(2)
+			streamWithPrefix := func(r io.Reader) {
+				reader := bufio.NewReaderSize(r, 16*1024)
 
-							streamLogger := func(r io.Reader) {
-								defer wg.Done()
+				for {
+					line, readErr := reader.ReadString('\n')
 
-								buf := make([]byte, 4096)
-
-								for {
-									n, readErr := r.Read(buf)
-
-									if n > 0 {
-										safeLog.WriteRaw(buf[:n])
-									}
-
-									if readErr != nil {
-										break
-									}
-								}
-							}
-
-							go streamLogger(stdoutPipe)
-							go streamLogger(stderrPipe)
-
-							wg.Wait()
-
-							execErr = cmd.Wait()
-							stopProcessWatch()
+					if len(line) > 0 {
+						line = strings.TrimRight(line, "\r\n")
+						if line != "" {
+							safeLog.WriteLine(task.Name, line)
 						}
 					}
-				}
 
-				mutex.Lock()
-				delete(runningCmds, job.JobName)
-				mutex.Unlock()
+					if readErr != nil {
+						break
+					}
+				}
 			}
+
+			var wg sync.WaitGroup
+			wg.Add(2)
+
+			go func() {
+				defer wg.Done()
+				streamWithPrefix(stdoutPipe)
+			}()
+
+			go func() {
+				defer wg.Done()
+				streamWithPrefix(stderrPipe)
+			}()
+
+			wg.Wait()
+
+			waitErr := cmd.Wait()
+			stopProcessWatch()
+
+			if waitErr != nil {
+				safeLog.WriteLine(task.Name, fmt.Sprintf(
+					"❌ 执行失败: %v", waitErr,
+				))
+				return waitErr
+			}
+
+			safeLog.WriteLine(task.Name, "✅ 完成")
+			return nil
 		}
 
-		// ── 6. 统一写最终状态和通知 ────────────────────────
-		endTime := time.Now().Unix()
+		execErr = executeDAG(ctx, job.DagTasks, executeSingleTask)
 
-		if execErr != nil {
-			if ctx.Err() == context.Canceled {
-				safeLog.WriteLine("SYSTEM", "🛑 任务被手动中断")
+	}
+	if execErr == nil && ctx.Err() == nil && len(job.ExecuteShell) > 0 {
+		// ═══════════════ 普通 Shell 模式 ════════════════
+		script := strings.Join(job.ExecuteShell, "\n")
+		script = expandEnvironmentPlaceholders(script, envMap)
 
-				store.UpdateHistoryStatus(
-					job.JobName, buildID, "ABORTED", endTime,
-				)
-
-				notify.Dispatch(
-					job.JobName, buildID, notify.EventAbort, "手动终止",
-				)
-
-			} else if ctx.Err() == context.DeadlineExceeded {
-				safeLog.WriteLine("SYSTEM", "⏰ 任务运行已超过预设时间，触发超时自动终止")
-
-				store.UpdateHistoryStatus(
-					job.JobName, buildID, "TIMEOUT", endTime,
-				)
-
-				notify.Dispatch(
-					job.JobName, buildID, notify.EventTimeout, "执行超时",
-				)
-
-			} else {
-				safeLog.WriteLine("SYSTEM", fmt.Sprintf(
-					"❌ 执行失败: %v", execErr,
-				))
-
-				store.UpdateHistoryStatus(
-					job.JobName, buildID, "FAILED", endTime,
-				)
-
-				_ = safeLog.Flush()
-
-				notify.Dispatch(
-					job.JobName,
-					buildID,
-					notify.EventFailure,
-					readLogTail(logFileName, 3),
-				)
-			}
+		cmd, cleanup, err := newShellCommand(ctx, script)
+		if err != nil {
+			execErr = fmt.Errorf("创建 Shell 脚本失败: %w", err)
 		} else {
-			safeLog.WriteLine("SYSTEM", "✅ 执行成功")
+			defer cleanup()
+
+			cmd.Env = commandEnv
+
+			stdoutPipe, pipeErr := cmd.StdoutPipe()
+			if pipeErr != nil {
+				execErr = fmt.Errorf("创建 stdout 管道失败: %w", pipeErr)
+			}
+
+			if execErr == nil {
+				stderrPipe, pipeErr := cmd.StderrPipe()
+				if pipeErr != nil {
+					execErr = fmt.Errorf("创建 stderr 管道失败: %w", pipeErr)
+				} else {
+					mutex.Lock()
+					runningCmds[job.JobName] = cmd
+					mutex.Unlock()
+
+					safeLog.WriteLine("SYSTEM", "=== 📜 开始执行 Shell 脚本 ===")
+
+					if startErr := cmd.Start(); startErr != nil {
+						execErr = fmt.Errorf("启动 Shell 失败: %w", startErr)
+					} else {
+						stopProcessWatch := watchProcess(ctx, cmd.Process)
+
+						var wg sync.WaitGroup
+						wg.Add(2)
+
+						streamLogger := func(r io.Reader) {
+							defer wg.Done()
+
+							buf := make([]byte, 4096)
+
+							for {
+								n, readErr := r.Read(buf)
+
+								if n > 0 {
+									safeLog.WriteRaw(buf[:n])
+								}
+
+								if readErr != nil {
+									break
+								}
+							}
+						}
+
+						go streamLogger(stdoutPipe)
+						go streamLogger(stderrPipe)
+
+						wg.Wait()
+
+						execErr = cmd.Wait()
+						stopProcessWatch()
+					}
+				}
+			}
+
+			mutex.Lock()
+			delete(runningCmds, job.JobName)
+			mutex.Unlock()
+		}
+	}
+
+	// ── 6. 统一写最终状态和通知 ────────────────────────
+	endTime := time.Now().Unix()
+
+	if execErr != nil {
+		if ctx.Err() == context.Canceled {
+			safeLog.WriteLine("SYSTEM", "🛑 任务被手动中断")
 
 			store.UpdateHistoryStatus(
-				job.JobName, buildID, "SUCCESS", endTime,
+				job.JobName, buildID, "ABORTED", endTime,
 			)
 
 			notify.Dispatch(
-				job.JobName, buildID, notify.EventSuccess, "",
+				job.JobName, buildID, notify.EventAbort, "手动终止",
+			)
+
+		} else if ctx.Err() == context.DeadlineExceeded {
+			safeLog.WriteLine("SYSTEM", "⏰ 任务运行已超过预设时间，触发超时自动终止")
+
+			store.UpdateHistoryStatus(
+				job.JobName, buildID, "TIMEOUT", endTime,
+			)
+
+			notify.Dispatch(
+				job.JobName, buildID, notify.EventTimeout, "执行超时",
+			)
+
+		} else {
+			safeLog.WriteLine("SYSTEM", fmt.Sprintf(
+				"❌ 执行失败: %v", execErr,
+			))
+
+			store.UpdateHistoryStatus(
+				job.JobName, buildID, "FAILED", endTime,
+			)
+
+			_ = safeLog.Flush()
+
+			notify.Dispatch(
+				job.JobName,
+				buildID,
+				notify.EventFailure,
+				readLogTail(logFileName, 3),
 			)
 		}
-	}()
+	} else {
+		safeLog.WriteLine("SYSTEM", "✅ 执行成功")
+
+		store.UpdateHistoryStatus(
+			job.JobName, buildID, "SUCCESS", endTime,
+		)
+
+		notify.Dispatch(
+			job.JobName, buildID, notify.EventSuccess, "",
+		)
+	}
 }
 
 // readLogTail 读取日志文件最后 n 行。

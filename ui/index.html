@@ -6,6 +6,22 @@
     <title>Gokins - Butterfly</title>
     <link rel="stylesheet" href="/assets/style.css">
     <link rel="stylesheet" href="/assets/mobile.css">
+    <style>
+        .queue-list { margin: 0 0 12px; padding: 10px; border: 1px solid #dbeafe; border-radius: 10px; background: #f8fbff; }
+        .queue-list-title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: #1d4ed8; font-size: 12px; font-weight: 700; }
+        .queue-entry { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 6px; border-top: 1px solid #e5e7eb; }
+        .queue-entry:first-of-type { border-top: 0; }
+        .queue-action-btn { flex: 0 0 auto; border: 1px solid #fecaca; border-radius: 6px; padding: 4px 8px; color: #dc2626; background: #fff; font-size: 11px; }
+        .queue-action-btn:hover { background: #fef2f2; }
+        .run-schedule-field { padding: 10px; border: 1px solid #e5e7eb; border-radius: 9px; background: #fafafa; }
+        .run-schedule-hint { margin-top: 5px; color: #6b7280; font-size: 11px; }
+        .node-status-summary { display:flex; align-items:center; gap:8px; font-size:11px; color:#64748b; }
+        .node-status-count { padding:2px 7px; border-radius:999px; background:#eff6ff; color:#2563eb; font-weight:700; }
+        .node-queue-list { margin:7px 0 0 30px; padding-left:10px; border-left:2px solid #dbeafe; }
+        .node-queue-row { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 0; color:#64748b; font-size:11px; }
+        .node-queue-position { flex:0 0 auto; min-width:18px; text-align:center; border-radius:5px; background:#f1f5f9; color:#475569; font-weight:700; }
+        .node-queue-time { margin-left:auto; flex:0 0 auto; color:#94a3b8; font-variant-numeric:tabular-nums; }
+    </style>
     <script src="/assets/vue.global.js"></script>
     <script src="/assets/tailwindcss.js"></script>
     <link rel="icon" type="image/png" href="/assets/gokins.png">
@@ -111,7 +127,10 @@
                     <div class="bf-card panel-card">
                         <div class="panel-head">
                             <span>🚀 运行节点状态</span>
-                            <span class="panel-counter">{{ runningJobs.length }} Active</span>
+                            <span class="node-status-summary">
+                                <span>{{ runningNodeCount }} 运行</span>
+                                <span class="node-status-count">{{ queuedBuildCount }} 排队</span>
+                            </span>
                         </div>
 
                         <div class="panel-body">
@@ -120,16 +139,25 @@
                             </div>
 
                             <div class="space-y-3">
-                                <div
-                                    v-for="job in runningJobs"
-                                    :key="job.job_name"
-                                    @click="goToDetail(job.job_name)"
-                                    class="running-item"
-                                >
-                                    <span class="running-icon">↻</span>
-                                    <div class="flex-1 overflow-hidden">
-                                        <div class="running-title">{{ job.job_name }}</div>
-                                        <div class="running-meta">#{{ job.last_build_id }} · ⏱ {{ formatDuration(job.last_run, '', 'RUNNING') }}</div>
+                                <div v-for="job in runningJobs" :key="job.job_name" class="running-item-wrap">
+                                    <div
+                                        @click="goToDetail(job.job_name)"
+                                        class="running-item"
+                                    >
+                                        <span class="running-icon" :class="job.is_running ? '' : 'text-amber-500'">{{ job.is_running ? '↻' : '◷' }}</span>
+                                        <div class="flex-1 overflow-hidden">
+                                            <div class="running-title">{{ job.job_name }}</div>
+                                            <div v-if="job.is_running" class="running-meta">#{{ job.last_build_id }} · ⏱ {{ formatDuration(job.last_run, '', 'RUNNING') }}</div>
+                                            <div v-else class="running-meta text-amber-600">等待执行 · {{ job.queue.length }} 个任务</div>
+                                        </div>
+                                        <span v-if="job.queue && job.queue.length" class="node-status-count">{{ job.queue.length }} 排队</span>
+                                    </div>
+                                    <div v-if="job.queue && job.queue.length" class="node-queue-list">
+                                        <div v-for="item in job.queue" :key="item.id" class="node-queue-row">
+                                            <span class="node-queue-position">{{ item.position }}</span>
+                                            <span class="truncate">{{ item.scheduled_at * 1000 <= now * 1000 ? '等待前序任务' : '定时等待' }}</span>
+                                            <span class="node-queue-time">{{ formatQueueTime(item.scheduled_at) }}</span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -144,6 +172,23 @@
                     <div class="panel-head history-head">
                         <span>构建历史</span>
                         <span class="panel-counter">共 {{ jobDetail.history.length }} 条</span>
+                    </div>
+
+                    <div v-if="jobDetail.queue && jobDetail.queue.length" class="queue-list">
+                        <div class="queue-list-title">
+                            <span>⏳ 等待队列</span>
+                            <span>{{ jobDetail.queue.length }} 个任务</span>
+                        </div>
+                        <div v-for="item in jobDetail.queue" :key="item.id" class="queue-entry">
+                            <span class="history-icon text-blue-500">◷</span>
+                            <div class="flex-1 overflow-hidden">
+                                <div class="history-title">排队中 · 第 {{ item.position }} 位</div>
+                                <div class="history-subtitle truncate">
+                                    {{ item.scheduled_at > item.created_at + 2 ? '计划 ' + formatDateTime(item.scheduled_at) : '等待前序构建完成' }}
+                                </div>
+                            </div>
+                            <button type="button" class="queue-action-btn" @click.stop="cancelQueued(item.id)">取消排队</button>
+                        </div>
                     </div>
 
                     <div class="history-list">
@@ -171,6 +216,14 @@
                             <div class="history-duration" :class="run.status === 'RUNNING' ? 'text-blue-500 font-bold' : 'text-gray-400'">
                                 ⏱ {{ formatDuration(run.start_time, run.end_time, run.status) }}
                             </div>
+                            <button
+                                v-if="run.status === 'RUNNING'"
+                                type="button"
+                                class="queue-action-btn"
+                                title="终止当前构建"
+                                @click.stop="stopJob">
+                                终止
+                            </button>
                         </div>
                     </div>
 
@@ -187,8 +240,8 @@
                         <p class="text-sm text-gray-500 mb-4">{{ jobDetail.job.job_description || '暂无描述' }}</p>
 
                         <div class="flex flex-wrap gap-3">
-                            <button v-if="!jobDetail.is_running" class="bf-btn bf-btn-primary" @click="toggleRunPanel">▶ 立即构建</button>
-                            <button v-else @click="stopJob" class="bf-btn bf-btn-danger">🛑 中断构建</button>
+                            <button class="bf-btn bf-btn-primary" @click="toggleRunPanel">▶ 立即构建</button>
+                            <span v-if="jobDetail.is_running" class="text-sm text-blue-600 self-center">↻ 当前有构建正在执行</span>
                             <button @click="openEditModal(jobDetail.job)" class="bf-btn bf-btn-ghost">⚙ 编辑</button>
                             <button @click="togglePause" class="bf-btn bf-btn-ghost">{{ jobDetail.job.paused ? '▶ 恢复定时' : '⏸ 暂停定时' }}</button>
                             <button @click="deleteJob" class="bf-btn bf-btn-danger">🗑 删除任务</button>
@@ -202,6 +255,18 @@
                         <div v-if="showRunPanel" class="run-panel">
                             <!-- ★ 参数列表包一层，让它独立滚动 -->
                             <div class="run-panel-params">
+                                <div class="run-schedule-field mb-3 max-w-xl">
+                                    <label class="text-sm font-bold text-gray-700" for="run-at-input">🕒 计划执行时间（可选）</label>
+                                    <input
+                                        id="run-at-input"
+                                        type="datetime-local"
+                                        v-model="runAt"
+                                        :min="minRunAt"
+                                        step="60"
+                                        lang="zh-CN"
+                                        class="bf-input mt-2">
+                                    <div class="run-schedule-hint">留空表示立即执行；选择未来日期和时间后进入等待队列（24 小时制）。</div>
+                                </div>
                                 <div v-for="param in jobDetail.job.parameters" :key="param.name" class="mb-3 max-w-xl">
                                     <div class="text-sm font-bold text-gray-700">{{ param.name }}</div>
                                     <div class="text-xs text-gray-500 mb-1">{{ param.description }}</div>
@@ -694,6 +759,7 @@
                     // 运行面板
                     showRunPanel: false,
                     runParams: {},
+                    runAt: '', // 空值=立即执行；非空=定时入队
                     // 弹窗与表单
                     showImportModal: false,
                     importJsonStr: '',
@@ -723,6 +789,11 @@
                 shellLineCount() {
                     const code = this.editForm.execute_shell || '';
                     return Math.max(1, code.split('\n').length);
+                },
+                minRunAt() {
+                    const d = new Date(this.now * 1000);
+                    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+                    return d.toISOString().slice(0, 16);
                 },
                 // DAG 任务标签页：使用任务配置中的名称，保持原始任务顺序。
                 dagLogTabs() {
@@ -780,7 +851,13 @@
                     return this.jobDetail?.history.find(r => r.build_id === this.activeLogId) || null;
                 },
                 runningJobs() {
-                    return this.jobs.filter(j => j.is_running);
+                    return this.jobs.filter(j => j.is_running || (j.queue && j.queue.length > 0));
+                },
+                runningNodeCount() {
+                    return this.jobs.filter(j => j.is_running).length;
+                },
+                queuedBuildCount() {
+                    return this.jobs.reduce((total, job) => total + (job.queue ? job.queue.length : 0), 0);
                 },
                 paginatedHistory() {
                     if (!this.jobDetail || !this.jobDetail.history) return [];
@@ -849,6 +926,12 @@
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                formatQueueTime(timestamp) {
+                    if (!timestamp) return '立即';
+                    const date = new Date(timestamp * 1000);
+                    return date.toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+                },
+
             // 重置 Shell 撤销历史
                 resetShellHistory() {
                     this.shellUndoStack = [];
@@ -1656,42 +1739,74 @@
                     window.location.href='/settings' 
                 },
 
-                 // 新增 toggleRunPanel 方法
+                 // 打开运行面板；默认不设置时间，保持原有立即构建行为。
                 toggleRunPanel() {
                     if (!this.showRunPanel) {
-                        this.initRunParams(this.jobDetail.job);  // ✅ 打开时初始化参数
+                        this.initRunParams(this.jobDetail.job);
+                        this.runAt = '';
                     }
                     this.showRunPanel = !this.showRunPanel;
                 },
 
-                // confirmRun：执行后记住本次参数
-                // 执行任务并记住本次运行参数
                 async confirmRun() {
-                    // 1. 保存本次运行参数，供下次自动填充
                     this._saveLastParams(this.activeJobName, this.runParams);
 
-                    // 2. 提交任务执行请求
-                    await Auth.fetch('/api/run', {
+                    let runAt = '';
+                    if (this.runAt) {
+                        const selected = new Date(this.runAt);
+                        if (Number.isNaN(selected.getTime()) || selected.getTime() <= Date.now()) {
+                            alert('执行时间必须晚于当前时间');
+                            return;
+                        }
+                        // 转成带时区的 RFC3339 时间，避免浏览器与服务器时区不同导致偏差。
+                        runAt = selected.toISOString();
+                    }
+
+                    const wasRunning = !!this.jobDetail?.is_running;
+                    const res = await Auth.fetch('/api/run', {
                         method: 'POST',
                         body: JSON.stringify({
                             job_name: this.activeJobName,
-                            params: this.runParams
+                            params: this.runParams,
+                            run_at: runAt
                         })
                     });
 
-                    // 3. 关闭运行面板
+                    if (!res.ok) {
+                        const message = await res.text();
+                        alert('提交构建失败：' + message);
+                        return;
+                    }
+
+                    const result = await res.json();
                     this.showRunPanel = false;
-
-                    // 4. 重置历史记录分页
                     this.historyPage = 1;
+                    await this.loadData();
 
-                    // 5. 刷新任务数据，并自动打开最新构建日志
-                    this.loadData().then(() => {
-                        if (this.jobDetail?.history.length > 0) {
-                            this.selectLog(this.jobDetail.history[0].build_id);
-                        }
-                    });
+                    // 仅在本次立即构建确实是首个运行任务时，沿用旧行为自动打开日志。
+                    if (!runAt && !wasRunning && this.jobDetail?.history?.[0]?.status === 'RUNNING') {
+                        this.selectLog(this.jobDetail.history[0].build_id);
+                    }
+
+                    alert(result.msg || '任务已加入队列');
                 },
+
+                async cancelQueued(queueID) {
+                    if (!confirm('确定取消这个排队任务吗？')) return;
+
+                    const res = await Auth.fetch('/api/queue/cancel', {
+                        method: 'POST',
+                        body: JSON.stringify({ id: queueID })
+                    });
+
+                    if (!res.ok) {
+                        alert('取消失败：' + await res.text());
+                        return;
+                    }
+
+                    await this.loadData();
+                },
+
                 // 读取上次用的参数（没有则返回 null）
                 _getLastParams(jobName) {
                     try {
@@ -1807,7 +1922,7 @@
                 async stopJob() {
                     
                     // ★ 新增：弹窗确认，防止误触
-                    if (!confirm(`确定要强制中断当前任务 "${this.activeJobName}" 的构建吗？`)) {
+                    if (!confirm(`确定要终止当前正在执行的构建吗？`)) {
                         return;
                     }
 
