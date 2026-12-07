@@ -231,6 +231,11 @@ func parseJobEnvironment(job models.Job, params map[string]string) map[string]st
 
 	// ② 解析 Job.Parameters。
 	for _, p := range job.Parameters {
+		// Tag 仅用于构建历史展示，不得注入 Shell 环境变量。
+		if strings.EqualFold(strings.TrimSpace(p.Type), "Tag") {
+			continue
+		}
+
 		val, exists := params[p.Name]
 
 		if isEnvironmentParameter(p.Type) {
@@ -259,7 +264,16 @@ func parseJobEnvironment(job models.Job, params map[string]string) map[string]st
 	}
 
 	// ③ 补全运行时自定义参数，不覆盖已经解析的变量。
+	tagNames := make(map[string]struct{})
+	for _, p := range job.Parameters {
+		if strings.EqualFold(strings.TrimSpace(p.Type), "Tag") && p.Name != "" {
+			tagNames[p.Name] = struct{}{}
+		}
+	}
 	for k, v := range params {
+		if _, isTag := tagNames[k]; isTag {
+			continue
+		}
 		if _, exists := envMap[k]; !exists {
 			envMap[k] = v
 		}
@@ -620,9 +634,11 @@ func executeNow(job models.Job, params map[string]string) {
 
 	// ── 6. 统一写最终状态和通知 ────────────────────────
 	endTime := time.Now().Unix()
+	finalStatus := "SUCCESS"
 
 	if execErr != nil {
 		if ctx.Err() == context.Canceled {
+			finalStatus = "ABORTED"
 			safeLog.WriteLine("SYSTEM", "🛑 任务被手动中断")
 
 			store.UpdateHistoryStatus(
@@ -634,6 +650,7 @@ func executeNow(job models.Job, params map[string]string) {
 			)
 
 		} else if ctx.Err() == context.DeadlineExceeded {
+			finalStatus = "TIMEOUT"
 			safeLog.WriteLine("SYSTEM", "⏰ 任务运行已超过预设时间，触发超时自动终止")
 
 			store.UpdateHistoryStatus(
@@ -645,6 +662,7 @@ func executeNow(job models.Job, params map[string]string) {
 			)
 
 		} else {
+			finalStatus = "FAILED"
 			safeLog.WriteLine("SYSTEM", fmt.Sprintf(
 				"❌ 执行失败: %v", execErr,
 			))
@@ -672,6 +690,12 @@ func executeNow(job models.Job, params map[string]string) {
 		notify.Dispatch(
 			job.JobName, buildID, notify.EventSuccess, "",
 		)
+	}
+
+	// 构建结束后统一生成历史 Tag；只有正则模式才会读取一次完整日志。
+	_ = safeLog.Flush()
+	if displayName := buildHistoryTags(job, params, envMap, logFileName, buildID, finalStatus, time.Unix(endTime, 0)); displayName != "" {
+		store.UpdateBuildName(job.JobName, buildID, displayName)
 	}
 }
 

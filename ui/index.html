@@ -208,7 +208,7 @@
                                 <!-- ★ 把 build_id 和 display_name 放在同一行 -->
                                 <div class="history-title">
                                     #{{ run.build_id }}
-                                    <span v-if="run.display_name" class="history-display-name">{{ run.display_name }}</span>
+                                    <span v-if="run.display_name" class="history-display-name" :title="run.display_name">{{ run.display_name }}</span>
                                 </div>
                                 <div class="history-subtitle truncate">{{ formatDateTime(run.start_time) }}</div>
                             </div>
@@ -267,7 +267,7 @@
                                         class="bf-input mt-2">
                                     <div class="run-schedule-hint">留空表示立即执行；选择未来日期和时间后进入等待队列（24 小时制）。</div>
                                 </div>
-                                <div v-for="param in jobDetail.job.parameters" :key="param.name" class="mb-3 max-w-xl">
+                                <div v-for="param in jobDetail.job.parameters.filter(p => p.type !== 'Tag')" :key="param.name" class="mb-3 max-w-xl">
                                     <div class="text-sm font-bold text-gray-700">{{ param.name }}</div>
                                     <div class="text-xs text-gray-500 mb-1">{{ param.description }}</div>
 
@@ -456,8 +456,9 @@
                                     <option value="String">String</option>
                                     <option value="Choice">Choice</option>
                                     <option value="Environment">Environment</option>
+                                    <option value="Tag">Tag</option>
                                 </select>
-                                <input v-model="p.name" placeholder="参数名 (如: ENV_VARS)" class="bf-input flex-1">
+                                <input v-model="p.name" :placeholder="p.type==='Tag' ? '标签备注（可选）' : '参数名 (如: ENV_VARS)'" class="bf-input flex-1">
                             </div>
                             <input v-model="p.description" placeholder="参数描述" class="bf-input mb-2">
                             
@@ -475,6 +476,21 @@
                                 placeholder="环境变量 (每行一条 KEY=VALUE)&#10;SYNOLOGY_ACCESS_KEY=xxx&#10;SYNOLOGY_SECRET=yyy" 
                                 class="bf-input bf-textarea font-mono text-xs">
                             </textarea>
+
+                            <!-- 4. Tag：仅用于构建历史标题，不作为 Shell 参数 -->
+                            <div v-if="p.type==='Tag'" class="tag-config">
+                                <select v-model="p.tag_mode" class="bf-input bf-input-small">
+                                    <option value="fixed">固定文本</option>
+                                    <option value="template">变量模板</option>
+                                    <option value="regex">日志正则匹配</option>
+                                </select>
+                                <input v-if="!p.tag_mode || p.tag_mode==='fixed' || p.tag_mode==='template'" v-model="p.tag_template" class="bf-input" :placeholder="p.tag_mode==='template' ? '例如：版本-${VERSION}-${PLATFORM}' : '例如：正式发布'">
+                                <template v-if="p.tag_mode==='regex'">
+                                    <input v-model="p.tag_pattern" class="bf-input" placeholder="日志正则，例如：新版本已替换：(?P<version>v[0-9.]+)">
+                                    <input v-model="p.tag_template" class="bf-input" placeholder="显示模板，例如：${version}（留空显示完整匹配）">
+                                </template>
+                                <div class="text-xs text-gray-500">变量格式：${VERSION}；支持 BUILD_ID、JOB_NAME、BUILD_STATUS、BUILD_DATE。正则支持命名组和数字组，如 ${version}、${1}。</div>
+                            </div>
                         </div>
                     </div>
                     
@@ -1125,7 +1141,10 @@
                                     name: p.name || '',
                                     description: p.description || '',
                                     default_value: p.default_value || '',
-                                    choices: Array.isArray(p.choices) ? p.choices : []
+                                    choices: Array.isArray(p.choices) ? p.choices : [],
+                                    tag_mode: p.tag_mode || 'fixed',
+                                    tag_template: p.tag_template || '',
+                                    tag_pattern: p.tag_pattern || ''
                                 }));
                             } else {
                                 jobData.parameters = [];
@@ -1825,6 +1844,7 @@
                     const last = this._getLastParams(job.job_name);
                     const params = {};
                     (job.parameters || []).forEach(p => {
+                        if (p.type === 'Tag') return; // Tag 仅用于历史展示，不参与运行参数
                         if (last && last[p.name] !== undefined) {
                             params[p.name] = last[p.name];           // ✅ 用上次的值
                         } else if (p.type === 'Choice') {
@@ -2050,7 +2070,10 @@
                     const params = this.editForm.parameters.map(p => {
                         const obj = {
                             type: p.type, name: p.name, description: p.description,
-                            default_value: p.default_value, choices: []
+                            default_value: p.default_value, choices: [],
+                            tag_mode: p.tag_mode || 'fixed',
+                            tag_template: p.tag_template || '',
+                            tag_pattern: p.tag_pattern || ''
                         };
                         if (p.type === 'Choice' && p._choiceStr) {
                             obj.choices = p._choiceStr.split(',').map(s => s.trim()).filter(Boolean);

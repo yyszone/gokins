@@ -209,7 +209,7 @@
     }
 
     .history-display-name {
-        max-width: 80px;
+        max-width: min(180px, 58vw);
         font-size: 0.72rem;
     }
 }
