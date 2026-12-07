@@ -6,10 +6,38 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"crypto/subtle"
 )
 
 // 从本地 session.key 文件读取 Token，不存在则生成并写入，保证服务重启后 Token 不变
 var sessionToken = getOrGenSessionToken()
+// 内部 API Token，独立于浏览器 Session Token
+var internalToken = getOrGenInternalToken()
+
+func getOrGenInternalToken() string {
+	const tokenFile = "internal.key"
+
+	if data, err := os.ReadFile(tokenFile); err == nil && len(data) == 32 {
+		return string(data)
+	}
+
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		panic(err)
+	}
+
+	token := hex.EncodeToString(b)
+	if err := os.WriteFile(tokenFile, []byte(token), 0600); err != nil {
+		panic(err)
+	}
+
+	return token
+}
+
+// InternalToken 供 runner 注入构建环境
+func InternalToken() string {
+	return internalToken
+}
 
 func getOrGenSessionToken() string {
 	tokenFile := "session.key"
@@ -38,14 +66,23 @@ func BasicAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-
-		// 2. 检查 Session Cookie (浏览器访问)
+		// 2.内部 Token 认证：仅允许构建重命名接口
+		if r.URL.Path == "/api/build/rename" &&
+			r.Method == http.MethodPost &&
+			subtle.ConstantTimeCompare(
+				[]byte(r.Header.Get("X-Gokins-Internal-Token")),
+				[]byte(internalToken),
+			) == 1 {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// 3. 检查 Session Cookie (浏览器访问)
 		if cookie, err := r.Cookie("gokins_session"); err == nil && cookie.Value == sessionToken {
 			next.ServeHTTP(w, r)
 			return
 		}
 
-		// 3. 检查 HTTP Basic Auth (API 请求或初次登录)
+		// 4. 检查 HTTP Basic Auth (API 请求或初次登录)
 		u, p, ok := r.BasicAuth()
 		if ok && u == user && p == pass {
 			// 认证通过 -> 写永久 Cookie 并放行
@@ -61,7 +98,7 @@ func BasicAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		// 4. 如果未认证：所有非 API 请求重定向到 "/login"
+		// 5. 如果未认证：所有非 API 请求重定向到 "/login"
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			http.Redirect(w, r, "/login", http.StatusFound)
 			return
