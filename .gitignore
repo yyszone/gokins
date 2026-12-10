@@ -1,6 +1,9 @@
 # === 1. 编译后的二进制文件 ===
 gokins
 gokins.exe
+gokins-armv7
+gokins-arm64
+
 # 兼容不同系统的编译产物
 *.exe
 *.exe~
