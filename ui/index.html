@@ -465,8 +465,13 @@
                             <!-- 1. String 类型输入框 -->
                             <input v-if="p.type==='String'" v-model="p.default_value" placeholder="默认值" class="bf-input">
                             
-                            <!-- 2. Choice 类型输入框 -->
-                            <input v-if="p.type==='Choice'" v-model="p._choiceStr" placeholder="选项(逗号分隔)" class="bf-input">
+                            <!-- 2. Choice 类型：选项与默认值分开配置 -->
+                            <template v-if="p.type==='Choice'">
+                                <input v-model="p._choiceStr" placeholder="选项(逗号分隔)" class="bf-input">
+                                <select v-if="p._choiceStr && p._choiceStr.trim()" v-model="p.default_value" class="bf-input mt-2">
+                                    <option v-for="opt in p._choiceStr.split(',').map(s => s.trim()).filter(Boolean)" :key="opt" :value="opt">默认值：{{ opt }}</option>
+                                </select>
+                            </template>
                             
                             <!-- 3. Environment 类型多行环境变量输入框 -->
                             <textarea 
@@ -1768,8 +1773,6 @@
                 },
 
                 async confirmRun() {
-                    this._saveLastParams(this.activeJobName, this.runParams);
-
                     let runAt = '';
                     if (this.runAt) {
                         const selected = new Date(this.runAt);
@@ -1798,6 +1801,8 @@
                     }
 
                     const result = await res.json();
+                    // 仅在服务端成功接收构建/定时任务后，保存本次运行参数。
+                    this._saveLastParams(this.activeJobName, this.runParams);
                     this.showRunPanel = false;
                     this.historyPage = 1;
                     await this.loadData();
@@ -1839,18 +1844,27 @@
                     localStorage.setItem(`gokins_params_${jobName}`, JSON.stringify(params));
                 },
 
-                // 初始化 runParams：有上次记录用上次，否则用默认值/第一个选项
+                // 初始化运行参数：上次成功提交的值优先，否则使用任务默认值。
+                // Choice 的历史值如果已不在选项中，则回退到当前默认值/第一个选项。
                 initRunParams(job) {
-                    const last = this._getLastParams(job.job_name);
+                    const last = this._getLastParams(job.job_name) || {};
                     const params = {};
                     (job.parameters || []).forEach(p => {
                         if (p.type === 'Tag') return; // Tag 仅用于历史展示，不参与运行参数
-                        if (last && last[p.name] !== undefined) {
-                            params[p.name] = last[p.name];           // ✅ 用上次的值
-                        } else if (p.type === 'Choice') {
-                            params[p.name] = (p.choices && p.choices.length > 0) ? p.choices[0] : ''; // ✅ 第一个选项
+
+                        const hasLast = Object.prototype.hasOwnProperty.call(last, p.name);
+                        if (p.type === 'Choice') {
+                            const choices = Array.isArray(p.choices) ? p.choices : [];
+                            const lastValue = hasLast ? last[p.name] : undefined;
+                            if (hasLast && choices.includes(lastValue)) {
+                                params[p.name] = lastValue;
+                            } else if (choices.includes(p.default_value)) {
+                                params[p.name] = p.default_value;
+                            } else {
+                                params[p.name] = choices[0] || '';
+                            }
                         } else {
-                            params[p.name] = p.default_value || '';  // ✅ 默认值
+                            params[p.name] = hasLast ? last[p.name] : (p.default_value || '');
                         }
                     });
                     this.runParams = params;
@@ -2028,12 +2042,25 @@
                 openEditModal(job) {
                     if (job) {
                         this.isEditing = true;
-                        // ✅ 把 map 结果赋给变量，再放入 editForm
+                        // 编辑页以“上次成功构建值”作为当前编辑起点，保存后会同步回任务默认值。
+                        // 这样运行页和编辑页可以相互覆盖；取消编辑不会修改缓存。
+                        const lastParams = this._getLastParams(job.job_name) || {};
                         const mappedDagTasks = (job.dag_tasks || []).map(t => ({
                             ...t,
                             _needsStr: (t.needs || []).join(','),
                             _scriptStr: (t.script || []).join('\n')
                         }));
+
+                        const mappedParameters = (job.parameters || []).map(p => {
+                            const item = { ...p, _choiceStr: (p.choices || []).join(',') };
+                            if (p.type !== 'Tag' && Object.prototype.hasOwnProperty.call(lastParams, p.name)) {
+                                const lastValue = lastParams[p.name];
+                                if (p.type !== 'Choice' || (p.choices || []).includes(lastValue)) {
+                                    item.default_value = lastValue;
+                                }
+                            }
+                            return item;
+                        });
 
                         this.editForm = {
                             old_job_name: job.job_name,
@@ -2041,11 +2068,8 @@
                             job_description: job.job_description,
                             build_periodically: (job.build_periodically || []).join('\n'),
                             execute_shell: (job.execute_shell || []).join('\n'),
-                            parameters: (job.parameters || []).map(p => ({
-                                ...p,
-                                _choiceStr: (p.choices || []).join(',')
-                            })),
-                            dag_tasks: mappedDagTasks  // ✅ 用转换后的
+                            parameters: mappedParameters,
+                            dag_tasks: mappedDagTasks
                         };
                     } else {
                         this.isEditing = false;
@@ -2070,14 +2094,17 @@
                     const params = this.editForm.parameters.map(p => {
                         const obj = {
                             type: p.type, name: p.name, description: p.description,
-                            default_value: p.default_value, choices: [],
+                            default_value: p.default_value || '', choices: [],
                             tag_mode: p.tag_mode || 'fixed',
                             tag_template: p.tag_template || '',
                             tag_pattern: p.tag_pattern || ''
                         };
                         if (p.type === 'Choice' && p._choiceStr) {
                             obj.choices = p._choiceStr.split(',').map(s => s.trim()).filter(Boolean);
-                            obj.default_value = obj.choices[0] || '';
+                            // 保留用户选定的默认选项，不再无条件重置为第一个选项。
+                            if (!obj.choices.includes(obj.default_value)) {
+                                obj.default_value = obj.choices[0] || '';
+                            }
                         }
                         return obj;
                     });
@@ -2108,6 +2135,16 @@
                         alert('保存失败: ' + errText);
                         return;
                     }
+
+                    // 编辑页保存成功后，以编辑页的值覆盖运行参数缓存，确保下一次立即构建使用新值。
+                    const syncedRunParams = {};
+                    params.forEach(p => {
+                        if (p.type !== 'Tag' && p.name) syncedRunParams[p.name] = p.default_value || '';
+                    });
+                    if (this.editForm.old_job_name && this.editForm.old_job_name !== this.editForm.job_name) {
+                        localStorage.removeItem(`gokins_params_${this.editForm.old_job_name}`);
+                    }
+                    this._saveLastParams(this.editForm.job_name, syncedRunParams);
 
                     this.showEditModal = false;
                      // 如果是在详情页改了名，把当前活跃任务名更新为新名字，防止后台轮询 404
