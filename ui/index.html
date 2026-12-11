@@ -21,6 +21,16 @@
         .node-queue-row { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 0; color:#64748b; font-size:11px; }
         .node-queue-position { flex:0 0 auto; min-width:18px; text-align:center; border-radius:5px; background:#f1f5f9; color:#475569; font-weight:700; }
         .node-queue-time { margin-left:auto; flex:0 0 auto; color:#94a3b8; font-variant-numeric:tabular-nums; }
+
+        /* 新增参数后短暂高亮，帮助用户快速定位 */
+        @keyframes param-card-added-highlight {
+            0%, 100% { border-color: rgba(59, 130, 246, 0.9); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12); }
+            25%, 75% { border-color: rgba(59, 130, 246, 0.25); box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.04); }
+            50% { border-color: rgba(37, 99, 235, 1); box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.18); }
+        }
+        .param-card-added-highlight {
+            animation: param-card-added-highlight 0.7s ease-in-out 4;
+        }
     </style>
     <script src="/assets/vue.global.js"></script>
     <script src="/assets/tailwindcss.js"></script>
@@ -445,10 +455,13 @@
                     <div class="editor-block">
                         <div class="editor-block-head flex justify-between items-center mb-2">
                             <span class="font-bold text-sm text-gray-700">🧩 参数配置</span>
-                            <button @click="editForm.parameters.push({type:'String'})" class="bf-btn bf-btn-soft text-xs">+ 添加参数</button>
+                            <button @click="addParameter" class="bf-btn bf-btn-soft text-xs">+ 添加参数</button>
                         </div>
 
-                        <div v-for="(p, idx) in editForm.parameters" :key="idx" class="param-card">
+                        <div v-for="(p, idx) in editForm.parameters" :key="idx"
+                            :id="'param-card-' + idx"
+                            class="param-card"
+                            :class="{ 'param-card-added-highlight': highlightedParamIndex === idx }">
                             <button @click="editForm.parameters.splice(idx,1)" class="param-delete">✕ 删除</button>
                             <div class="flex gap-2 mb-2 pr-10">
                                 <!-- ★ 关键修复：在这里加上了 Environment 选项 -->
@@ -786,6 +799,8 @@
                     importJsonStr: '',
                     showEditModal: false,
                     isEditing: false,
+                    highlightedParamIndex: -1,
+                    paramHighlightTimer: null,
                     editForm: {
                         job_name: '',
                         job_description: '',
@@ -943,10 +958,37 @@
             unmounted() {
                 clearInterval(this.pollTimer);
                 clearInterval(this.nowTimer);
+                if (this.paramHighlightTimer) clearTimeout(this.paramHighlightTimer);
                 this.clearLogPoll();
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
+                // 添加参数后自动定位，并短暂闪烁新参数卡片边框。
+                addParameter() {
+                    this.editForm.parameters.push({ type: 'String' });
+                    const newIndex = this.editForm.parameters.length - 1;
+                    this.highlightedParamIndex = newIndex;
+
+                    if (this.paramHighlightTimer) {
+                        clearTimeout(this.paramHighlightTimer);
+                        this.paramHighlightTimer = null;
+                    }
+
+                    this.$nextTick(() => {
+                        const card = document.getElementById(`param-card-${newIndex}`);
+                        if (card) {
+                            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        }
+                    });
+
+                    this.paramHighlightTimer = setTimeout(() => {
+                        if (this.highlightedParamIndex === newIndex) {
+                            this.highlightedParamIndex = -1;
+                        }
+                        this.paramHighlightTimer = null;
+                    }, 3000);
+                },
+
                 formatQueueTime(timestamp) {
                     if (!timestamp) return '立即';
                     const date = new Date(timestamp * 1000);
