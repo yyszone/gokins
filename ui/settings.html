@@ -87,6 +87,15 @@
             white-space: nowrap;
         }
 
+        .report-config-card { padding:16px; margin-bottom:12px; border:1px solid var(--line); border-radius:14px; background:rgba(248,250,252,.72); }
+        .report-config-card:last-of-type { margin-bottom:0; }
+        .report-config-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+        .report-config-grid label { display:flex; flex-direction:column; gap:6px; color:#475569; font-size:.82rem; font-weight:700; }
+        .report-input { width:100%; min-width:0; border:1px solid #cbd5e1; border-radius:9px; padding:9px 11px; color:#0f172a; background:#fff; outline:none; font-size:.88rem; }
+        .report-input:focus { border-color:#60a5fa; box-shadow:0 0 0 3px rgba(59,130,246,.1); }
+        .report-config-grid small,.report-config-tip { color:#94a3b8; font-size:.72rem; font-weight:400; }
+        .report-path-field { grid-column:1 / -1; }
+        .report-config-tip { margin-top:12px; line-height:1.6; }
         .s-save-bar {
             position: sticky;
             bottom: 0;
@@ -124,6 +133,8 @@
             .settings-root { padding: 12px 10px 80px; }
             .s-num-input { width: 88px; }
             .s-section-body { padding: 12px 14px; }
+            .report-config-grid { grid-template-columns:1fr; }
+            .report-path-field { grid-column:auto; }
         }
     </style>
 </head>
@@ -192,6 +203,35 @@
                                 <span v-if="!settings.global_timeout" class="s-badge-unlimited">∞ 不限</span>
                             </div>
                         </div>
+                    </div>
+                </div>
+
+                <!-- 静态报告入口 -->
+                <div class="s-section">
+                    <div class="s-section-head" style="justify-content:space-between;">
+                        <span>📊 静态报告入口</span>
+                        <button type="button" @click="addReport" class="bf-btn bf-btn-soft text-xs">＋ 添加报告</button>
+                    </div>
+                    <div class="s-section-body">
+                        <div v-if="settings.static_reports.length === 0" style="text-align:center;padding:18px;color:#94a3b8;">
+                            尚未配置报告。留空时不会启动任何报告服务，也不会产生后台任务。
+                        </div>
+                        <div v-for="(report, index) in settings.static_reports" :key="report._key" class="report-config-card">
+                            <div class="flex items-center justify-between gap-3 mb-3">
+                                <strong>报告 {{ index + 1 }}</strong>
+                                <div class="flex items-center gap-3">
+                                    <label class="flex items-center gap-2 text-sm"><input type="checkbox" v-model="report.enabled"> 启用</label>
+                                    <button type="button" @click="removeReport(index)" class="bf-btn bf-btn-ghost text-red-500 text-xs">删除</button>
+                                </div>
+                            </div>
+                            <div class="report-config-grid">
+                                <label>显示名称<input v-model.trim="report.name" class="report-input" placeholder="例如：Allure 自动化测试"></label>
+                                <label>访问标识<input v-model.trim="report.slug" class="report-input" placeholder="例如：allure"><small>访问地址：/reports/{{ report.slug || '标识' }}/</small></label>
+                                <label class="report-path-field">本地静态目录<input v-model.trim="report.path" class="report-input" placeholder="例如：/data/allure-report"><small>填写包含 index.html 的报告目录，使用 Gokins 运行账户可读取的绝对路径。</small></label>
+                            </div>
+                            <label class="flex items-center gap-2 text-sm mt-3"><input type="checkbox" v-model="report.browse"> 允许目录浏览（没有 index.html 时显示文件列表）</label>
+                        </div>
+                        <div class="report-config-tip">多个报告共用 Gokins 当前端口，不启动额外进程。配置保存后立即生效；关闭启用开关即可下线入口。</div>
                     </div>
                 </div>
 
@@ -311,8 +351,10 @@ createApp({
             settings: {
                 global_max_history: 0,
                 global_timeout: 0,
+                server_url: '',
                 max_history_per_job: {},
-                timeout_per_job: {}
+                timeout_per_job: {},
+                static_reports: []
             },
             originalJson: '',
             currentUser: localStorage.getItem('gokins_user') || 'User',
@@ -340,9 +382,17 @@ createApp({
             this.settings = {
                 global_max_history: data.global_max_history || 0,
                 global_timeout: data.global_timeout || 0,
+                server_url: data.server_url || '',
                 max_history_per_job: data.max_history_per_job || {},
-                timeout_per_job: data.timeout_per_job || {}
+                timeout_per_job: data.timeout_per_job || {},
+                static_reports: (data.static_reports || []).map((r, i) => ({ ...r, _key: `${i}-${r.slug || 'report'}` }))
             };
+        },
+        addReport() {
+            this.settings.static_reports.push({ name: '', path: '', slug: '', enabled: true, browse: false, _key: `new-${Date.now()}-${this.settings.static_reports.length}` });
+        },
+        removeReport(index) {
+            this.settings.static_reports.splice(index, 1);
         },
         getJobMax(jobName) {
             return this.settings.max_history_per_job[jobName] || 0;
@@ -371,10 +421,12 @@ createApp({
         async save() {
             this.saving = true;
             try {
-                await Auth.fetch('/api/settings/save', {
+                const payload = { ...this.settings, static_reports: this.settings.static_reports.map(({ _key, ...report }) => report) };
+                const response = await Auth.fetch('/api/settings/save', {
                     method: 'POST',
-                    body: JSON.stringify(this.settings)
+                    body: JSON.stringify(payload)
                 });
+                if (!response.ok) throw new Error(await response.text());
                 this.originalJson = JSON.stringify(this.settings);
                 this.dirty = false;
                 this.showToast('✅ 设置已保存');

@@ -2123,6 +2123,13 @@ footer {
 
 /* 移动端 */
 @media (max-width: 768px) {
+    
+    .side-panel {
+        order: -1;
+        width: 100%;
+        max-width: 100%;
+        margin-bottom: 12px;
+    }
     .editor-overlay-container.shell-code-editor {
         height: 320px;
         min-height: 220px;

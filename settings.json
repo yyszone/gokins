@@ -19,5 +19,15 @@
   "timeout_per_job": {
     "获取电脑信息": 1
   },
-  "global_timeout": 0
+  "global_timeout": 0,
+  "server_url": "",
+  "static_reports": [
+    {
+      "name": "报告",
+      "path": "/home/yys/test/2026-12-14_19_03_闲鱼_192.168.31.120_锦瑟年华152_50e758f9",
+      "slug": "report",
+      "enabled": true,
+      "browse": false
+    }
+  ]
 }

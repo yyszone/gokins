@@ -51,6 +51,7 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/notify/rule", handleNotifyRule)
 	mux.HandleFunc("/api/settings/export", handleExportSettings) // 👈 新增
 	mux.HandleFunc("/api/settings/import", handleImportSettings) // 👈 新增
+	mux.HandleFunc("/reports/", handleStaticReport)
 }
 
 func handleBuildRename(w http.ResponseWriter, r *http.Request) {

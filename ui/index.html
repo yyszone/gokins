@@ -21,15 +21,18 @@
         .node-queue-row { display:flex; align-items:center; gap:6px; min-width:0; padding:4px 0; color:#64748b; font-size:11px; }
         .node-queue-position { flex:0 0 auto; min-width:18px; text-align:center; border-radius:5px; background:#f1f5f9; color:#475569; font-weight:700; }
         .node-queue-time { margin-left:auto; flex:0 0 auto; color:#94a3b8; font-variant-numeric:tabular-nums; }
-
-        /* 新增参数后短暂高亮，帮助用户快速定位 */
-        @keyframes param-card-added-highlight {
-            0%, 100% { border-color: rgba(59, 130, 246, 0.9); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12); }
-            25%, 75% { border-color: rgba(59, 130, 246, 0.25); box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.04); }
-            50% { border-color: rgba(37, 99, 235, 1); box-shadow: 0 0 0 4px rgba(59, 130, 246, 0.18); }
+        .bf-header-brand-group { display:flex; align-items:center; gap:18px; min-width:0; flex:1 1 auto; }
+        .header-report-links { display:flex; align-items:center; gap:7px; min-width:0; max-width:min(42vw,560px); flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+        .header-report-link { display:inline-flex; align-items:center; gap:6px; max-width:190px; padding:7px 11px; border:1px solid rgba(59,130,246,.16); border-radius:999px; background:rgba(239,246,255,.78); color:#315b9b; text-decoration:none; font-size:12px; font-weight:700; white-space:nowrap; transition:background-color .15s,border-color .15s; }
+        .header-report-link:hover { background:#dbeafe; border-color:#93c5fd; }
+        .header-report-link span:nth-child(2) { overflow:hidden; text-overflow:ellipsis; }
+        @media (max-width:768px) {
+            .bf-header-brand-group { flex:1 1 100%; flex-wrap:wrap; gap:8px 12px; }
+            .header-report-links { flex:1 1 100%; max-width:none; flex-wrap:wrap; overflow:visible; gap:6px; }
+            .header-report-link { max-width:min(48%,220px); padding:6px 10px; font-size:11px; }
         }
-        .param-card-added-highlight {
-            animation: param-card-added-highlight 0.7s ease-in-out 4;
+        @media (max-width:380px) {
+            .header-report-link { max-width:100%; }
         }
     </style>
     <script src="/assets/vue.global.js"></script>
@@ -43,7 +46,7 @@
 <body class="app-shell">
     <div id="app" class="app-root">
                 <header class="bf-header">
-            <div class="flex items-center gap-4">
+            <div class="bf-header-brand-group">
                 <div class="brand" @click="goHome">
                     <span class="brand-emoji">🦋</span>
                     <span>Gokins</span>
@@ -52,6 +55,11 @@
                     <span class="mx-2">/</span>
                     <span>{{ activeJobName }}</span>
                 </div>
+                <nav class="header-report-links" v-if="currentView === 'list' && reportSites.length" aria-label="静态报告">
+                    <a v-for="report in reportSites" :key="report.slug" class="header-report-link" :href="'/reports/' + encodeURIComponent(report.slug) + '/'" target="_blank" rel="noopener noreferrer" :title="report.name">
+                        <span>📊</span><span>{{ report.name }}</span><span>↗</span>
+                    </a>
+                </nav>
             </div>
 
             <div class="flex items-center gap-3" v-if="currentView === 'list'">
@@ -455,13 +463,10 @@
                     <div class="editor-block">
                         <div class="editor-block-head flex justify-between items-center mb-2">
                             <span class="font-bold text-sm text-gray-700">🧩 参数配置</span>
-                            <button @click="addParameter" class="bf-btn bf-btn-soft text-xs">+ 添加参数</button>
+                            <button @click="editForm.parameters.push({type:'String'})" class="bf-btn bf-btn-soft text-xs">+ 添加参数</button>
                         </div>
 
-                        <div v-for="(p, idx) in editForm.parameters" :key="idx"
-                            :id="'param-card-' + idx"
-                            class="param-card"
-                            :class="{ 'param-card-added-highlight': highlightedParamIndex === idx }">
+                        <div v-for="(p, idx) in editForm.parameters" :key="idx" class="param-card">
                             <button @click="editForm.parameters.splice(idx,1)" class="param-delete">✕ 删除</button>
                             <div class="flex gap-2 mb-2 pr-10">
                                 <!-- ★ 关键修复：在这里加上了 Environment 选项 -->
@@ -781,6 +786,7 @@
                     // 视图控制
                     currentView: 'list',
                     jobs: [],
+                    reportSites: [],
                     jobDetail: null,
                     activeJobName: '',
                     // 日志控制
@@ -799,8 +805,6 @@
                     importJsonStr: '',
                     showEditModal: false,
                     isEditing: false,
-                    highlightedParamIndex: -1,
-                    paramHighlightTimer: null,
                     editForm: {
                         job_name: '',
                         job_description: '',
@@ -942,6 +946,8 @@
                 } else {
                     await this.loadData();
                 }
+                // 报告配置只加载一次，不加入 2 秒任务轮询，避免无意义 I/O。
+                if (this.currentView === 'list') this.loadReportSites();
                 // 页面轮询任务列表
                 this.pollTimer = setInterval(this.loadData, 2000);
                 // 实时更新当前时间计算运行时长
@@ -958,37 +964,10 @@
             unmounted() {
                 clearInterval(this.pollTimer);
                 clearInterval(this.nowTimer);
-                if (this.paramHighlightTimer) clearTimeout(this.paramHighlightTimer);
                 this.clearLogPoll();
                 window.removeEventListener('keydown', this.handleKeydown);
             },
             methods: {
-                // 添加参数后自动定位，并短暂闪烁新参数卡片边框。
-                addParameter() {
-                    this.editForm.parameters.push({ type: 'String' });
-                    const newIndex = this.editForm.parameters.length - 1;
-                    this.highlightedParamIndex = newIndex;
-
-                    if (this.paramHighlightTimer) {
-                        clearTimeout(this.paramHighlightTimer);
-                        this.paramHighlightTimer = null;
-                    }
-
-                    this.$nextTick(() => {
-                        const card = document.getElementById(`param-card-${newIndex}`);
-                        if (card) {
-                            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                        }
-                    });
-
-                    this.paramHighlightTimer = setTimeout(() => {
-                        if (this.highlightedParamIndex === newIndex) {
-                            this.highlightedParamIndex = -1;
-                        }
-                        this.paramHighlightTimer = null;
-                    }, 3000);
-                },
-
                 formatQueueTime(timestamp) {
                     if (!timestamp) return '立即';
                     const date = new Date(timestamp * 1000);
@@ -1915,6 +1894,15 @@
                 // 认证相关
                 logout() {
                     Auth.logout();
+                },
+
+                async loadReportSites() {
+                    try {
+                        const res = await Auth.fetch('/api/settings');
+                        if (!res.ok) return;
+                        const data = await res.json();
+                        this.reportSites = (data.static_reports || []).filter(report => report.enabled && report.name && report.slug);
+                    } catch (_) {}
                 },
 
                 // 核心数据加载
