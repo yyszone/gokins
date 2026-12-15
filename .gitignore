@@ -7,7 +7,8 @@ gokins.exe
 *.dll
 *.so
 *.dylib
-
+gokins-arm64
+gokins-armv7
 # === 2. 运行时的持久化数据 (非常重要) ===
 # 这些文件包含你的本地任务配置、账号和历史记录，不应提交
 history.json
