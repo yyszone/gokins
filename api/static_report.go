@@ -13,7 +13,7 @@ import (
 	"gokins/store"
 )
 
-// handleStaticReport 复用 Gokins 现有HTTP服务；不创建后台任务或常驻文件缓存。
+// handleStaticReport 复用 Gokins 现有 HTTP 服务；不创建后台任务或常驻文件缓存。
 func handleStaticReport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
