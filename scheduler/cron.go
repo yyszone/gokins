@@ -6,13 +6,15 @@ import (
 	"gokins/store"
 	"log"
 	"strings"
-
+	"sync"
 	"github.com/robfig/cron/v3"
 )
 
 var (
 	cronEngine *cron.Cron
 	entryIDs   = make(map[string][]cron.EntryID)
+	schedulerMu      sync.Mutex
+	maintenancePaused bool
 )
 
 func Init() {
@@ -23,8 +25,19 @@ func Init() {
 }
 
 // Reload 重新加载所有的定时任务
+// Reload 重新加载所有定时任务。
 func Reload() {
-	// 清理旧任务
+	schedulerMu.Lock()
+	defer schedulerMu.Unlock()
+
+	if maintenancePaused || cronEngine == nil {
+		return
+	}
+
+	reloadLocked()
+}
+
+func reloadLocked() {
 	for _, ids := range entryIDs {
 		for _, id := range ids {
 			cronEngine.Remove(id)
@@ -35,8 +48,9 @@ func Reload() {
 	jobs := store.GetJobs()
 	for _, job := range jobs {
 		if job.Paused {
-			continue // 如果暂停了，就不加入定时器
+			continue
 		}
+
 		for _, cronStrLines := range job.BuildPeriodically {
 			lines := strings.Split(cronStrLines, "\n")
 			for _, line := range lines {
@@ -44,13 +58,11 @@ func Reload() {
 				if line == "" {
 					continue
 				}
-				// 替换 Jenkins 特有的 H 为标准 *
-				line = strings.ReplaceAll(line, "H", "*")
 
-				// 闭包捕获
+				line = strings.ReplaceAll(line, "H", "*")
 				currentJob := job
+
 				id, err := cronEngine.AddFunc(line, func() {
-					// 定时器自动运行时，提取 DefaultValue 填入参数
 					defaultParams := make(map[string]string)
 					for _, p := range currentJob.Parameters {
 						defaultParams[p.Name] = p.DefaultValue
@@ -66,4 +78,44 @@ func Reload() {
 			}
 		}
 	}
+}
+
+// PauseForMaintenance 暂停 Cron 调度。
+// 已经触发的回调不强制取消，队列维护闸门会阻止它们再提交任务。
+func PauseForMaintenance() {
+	schedulerMu.Lock()
+	defer schedulerMu.Unlock()
+
+	if maintenancePaused {
+		return
+	}
+
+	maintenancePaused = true
+
+	if cronEngine != nil {
+		cronEngine.Stop()
+	}
+
+	log.Println("[Maintenance] Cron 调度已暂停")
+}
+
+// ResumeAfterMaintenance 恢复 Cron 调度并重新加载任务。
+func ResumeAfterMaintenance() {
+	schedulerMu.Lock()
+
+	if !maintenancePaused {
+		schedulerMu.Unlock()
+		return
+	}
+
+	maintenancePaused = false
+
+	if cronEngine != nil {
+		cronEngine.Start()
+	}
+
+	schedulerMu.Unlock()
+
+	Reload()
+	log.Println("[Maintenance] Cron 调度已恢复")
 }

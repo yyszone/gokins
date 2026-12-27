@@ -9,7 +9,7 @@ import (
 	"gokins/models"
 )
 
-// QueueItem 是前端可见的排队信息。队列只保存待执行任务，不提前创建构建历史。
+// QueueItem 是前端可见的排队信息。
 type QueueItem struct {
 	ID          string `json:"id"`
 	JobName     string `json:"job_name"`
@@ -34,16 +34,88 @@ type jobBuildQueue struct {
 
 var buildQueueManager = struct {
 	sync.Mutex
-	queues map[string]*jobBuildQueue
-	byID   map[string]string
-	seq    uint64
+	queues      map[string]*jobBuildQueue
+	byID        map[string]string
+	seq         uint64
+	maintenance bool
+	active      int
 }{
 	queues: make(map[string]*jobBuildQueue),
 	byID:   make(map[string]string),
 }
 
+// MaintenanceStatus 是升级排空状态。
+type MaintenanceStatus struct {
+	Maintenance bool `json:"maintenance"`
+	Active      int  `json:"active"`
+	Queued      int  `json:"queued"`
+	Ready       bool `json:"ready"`
+}
+
+// wakeAllQueuesLocked 唤醒全部 worker。
+// 调用时必须持有 buildQueueManager 锁。
+func wakeAllQueuesLocked() {
+	for _, queue := range buildQueueManager.queues {
+		wakeQueue(queue)
+	}
+}
+
+// BeginMaintenance 开始维护：冻结新任务和队列消费，但不取消已有任务。
+func BeginMaintenance() {
+	buildQueueManager.Lock()
+	defer buildQueueManager.Unlock()
+
+	if buildQueueManager.maintenance {
+		return
+	}
+
+	buildQueueManager.maintenance = true
+	wakeAllQueuesLocked()
+
+	fmt.Println("[Maintenance] 已进入维护模式，停止接收和调度新任务")
+}
+
+// EndMaintenance 取消维护，恢复队列消费。
+func EndMaintenance() {
+	buildQueueManager.Lock()
+	defer buildQueueManager.Unlock()
+
+	if !buildQueueManager.maintenance {
+		return
+	}
+
+	buildQueueManager.maintenance = false
+	wakeAllQueuesLocked()
+
+	fmt.Println("[Maintenance] 维护模式已取消，恢复队列消费")
+}
+
+// IsMaintenance 判断是否处于维护模式。
+func IsMaintenance() bool {
+	buildQueueManager.Lock()
+	defer buildQueueManager.Unlock()
+	return buildQueueManager.maintenance
+}
+
+// GetMaintenanceStatus 获取维护排空状态。
+func GetMaintenanceStatus() MaintenanceStatus {
+	buildQueueManager.Lock()
+	defer buildQueueManager.Unlock()
+
+	queued := 0
+	for _, queue := range buildQueueManager.queues {
+		queued += len(queue.items)
+	}
+
+	return MaintenanceStatus{
+		Maintenance: buildQueueManager.maintenance,
+		Active:      buildQueueManager.active,
+		Queued:      queued,
+		Ready:       buildQueueManager.maintenance && buildQueueManager.active == 0,
+	}
+}
+
 // Enqueue 将任务放入对应 Job 的 FIFO/定时队列。
-// 不同 Job 使用独立 worker，因此不会互相阻塞。
 func Enqueue(job models.Job, params map[string]string, runAt time.Time) (QueueItem, error) {
 	if job.JobName == "" {
 		return QueueItem{}, fmt.Errorf("任务名称不能为空")
@@ -60,6 +132,13 @@ func Enqueue(job models.Job, params map[string]string, runAt time.Time) (QueueIt
 	}
 
 	buildQueueManager.Lock()
+
+	// 与 worker 取任务使用同一把锁，避免进入维护模式时发生竞态。
+	if buildQueueManager.maintenance {
+		buildQueueManager.Unlock()
+		return QueueItem{}, fmt.Errorf("Gokins 正在维护升级，暂不接受新任务")
+	}
+
 	buildQueueManager.seq++
 	id := fmt.Sprintf("%d-%d", now.UnixNano(), buildQueueManager.seq)
 
@@ -119,10 +198,16 @@ func processJobBuildQueue(jobName string, queue *jobBuildQueue) {
 	for {
 		buildQueueManager.Lock()
 
-		// 队列可能已被清空或替换。
 		if buildQueueManager.queues[jobName] != queue {
 			buildQueueManager.Unlock()
 			return
+		}
+
+		// 维护期间不取出任务，原队列完整保留。
+		if buildQueueManager.maintenance {
+			buildQueueManager.Unlock()
+			<-queue.wake
+			continue
 		}
 
 		if len(queue.items) == 0 {
@@ -134,13 +219,22 @@ func processJobBuildQueue(jobName string, queue *jobBuildQueue) {
 
 		next := queue.items[0]
 		wait := time.Until(next.runAt)
+
 		if wait <= 0 {
+			// 在持锁状态下先登记运行任务，再移出队列。
+			// BeginMaintenance 无法插入这两个操作之间。
 			queue.items = queue.items[1:]
 			delete(buildQueueManager.byID, next.ID)
+			buildQueueManager.active++
+
 			buildQueueManager.Unlock()
 
-			// executeNow 是原 Execute 的同步执行主体；一个 Job 同时只会有一个 worker。
 			executeNow(next.job, next.params)
+
+			buildQueueManager.Lock()
+			buildQueueManager.active--
+			buildQueueManager.Unlock()
+
 			continue
 		}
 
@@ -160,7 +254,7 @@ func processJobBuildQueue(jobName string, queue *jobBuildQueue) {
 	}
 }
 
-// GetQueue 返回指定任务当前等待中的队列，运行中的构建仍通过构建历史展示。
+// GetQueue 返回指定任务当前等待中的队列。
 func GetQueue(jobName string) []QueueItem {
 	buildQueueManager.Lock()
 	defer buildQueueManager.Unlock()
@@ -179,7 +273,7 @@ func GetQueue(jobName string) []QueueItem {
 	return result
 }
 
-// CancelQueued 只取消等待中的任务，不会影响已经开始执行的构建。
+// CancelQueued 只取消等待中的任务。
 func CancelQueued(id string) bool {
 	buildQueueManager.Lock()
 	jobName, exists := buildQueueManager.byID[id]
@@ -224,5 +318,6 @@ func CancelAllQueued(jobName string) {
 	}
 	queue.items = nil
 	buildQueueManager.Unlock()
+
 	wakeQueue(queue)
 }

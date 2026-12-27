@@ -52,6 +52,9 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/settings/export", handleExportSettings) // 👈 新增
 	mux.HandleFunc("/api/settings/import", handleImportSettings) // 👈 新增
 	mux.HandleFunc("/reports/", handleStaticReport)
+	mux.HandleFunc("/api/maintenance/begin", handleMaintenanceBegin)
+	mux.HandleFunc("/api/maintenance/status", handleMaintenanceStatus)
+	mux.HandleFunc("/api/maintenance/cancel", handleMaintenanceCancel)
 }
 
 func handleBuildRename(w http.ResponseWriter, r *http.Request) {

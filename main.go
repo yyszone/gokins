@@ -30,13 +30,14 @@ func main() {
 
 	// 1. 初始化执行引擎
 	runner.Init()
-	
+
 	// 2. 初始化数据存储
 	store.Init()
 	// 2.1
-	runner.RecoverStaleBuilds()  // 清理重启前滞留的 RUNNING 构建（依赖 store 已加载数据）
-	store.InitSettings()         // 初始化设置
-	store.InitNotify()  // 初始化通知
+	runner.RecoverStaleBuilds() // 清理重启前滞留的 RUNNING 构建（依赖 store 已加载数据）
+
+	store.InitSettings() // 初始化设置
+	store.InitNotify()   // 初始化通知
 	// 3. 初始化定时调度器
 	scheduler.Init()
 	scheduler.Reload()
@@ -51,11 +52,11 @@ func main() {
 	// /api/webhook 路径自动跳过（由 Job 的 WebhookToken 独立验证）
 	authedHandler := api.BasicAuth(mux)
 
-	port := getEnvDefault("GOKINS_PORT", "8080")  // ★ 原来是硬编码 "8080"
+	port := getEnvDefault("GOKINS_PORT", "8080") // ★ 原来是硬编码 "8080"
 
 	// 启动前注入，让 runner 能读到
 	os.Setenv("GOKINS_PORT", port)
-	
+
 	user := getEnvDefault("GOKINS_USER", "yys")
 	fmt.Printf(`
 ========================================
@@ -78,4 +79,3 @@ func getEnvDefault(key, fallback string) string {
 	}
 	return fallback
 }
-

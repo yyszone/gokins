@@ -57,7 +57,10 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
+	if runner.IsMaintenance() {
+		http.Error(w, "Gokins 正在维护升级，暂不接受 Webhook 任务", http.StatusServiceUnavailable)
+		return
+	}
 	// 解析 payload，提取 Git 变量
 	params := extractGitParams(body)
 

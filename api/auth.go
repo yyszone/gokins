@@ -38,7 +38,13 @@ func BasicAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-
+		// 维护 API 使用独立 Token，不需要暴露 Basic Auth 密码给更新器。
+		// 具体维护操作仍会在 maintenance.go 中再次校验 Token。
+		if strings.HasPrefix(r.URL.Path, "/api/maintenance/") &&
+			validUpdateToken(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		// 2. 检查 Session Cookie (浏览器访问)
 		if cookie, err := r.Cookie("gokins_session"); err == nil && cookie.Value == sessionToken {
 			next.ServeHTTP(w, r)
