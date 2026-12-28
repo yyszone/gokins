@@ -52,10 +52,28 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/settings/export", handleExportSettings) // 👈 新增
 	mux.HandleFunc("/api/settings/import", handleImportSettings) // 👈 新增
 	mux.HandleFunc("/reports/", handleStaticReport)
-	mux.HandleFunc("/api/maintenance/begin", handleMaintenanceBegin)
-	mux.HandleFunc("/api/maintenance/status", handleMaintenanceStatus)
-	mux.HandleFunc("/api/maintenance/cancel", handleMaintenanceCancel)
+	mux.HandleFunc("/api/status", handleStatus)
 	mux.HandleFunc("/healthz", handleHealthz)
+}
+
+// handleStatus 返回 GoKins 当前正在执行的任务。
+// 该接口只读取内存中的运行任务索引。
+func handleStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	activeTasks := runner.GetActiveTasks()
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(struct {
+		Active      int                 `json:"active"`
+		ActiveTasks []runner.ActiveTask `json:"active_tasks"`
+	}{
+		Active:      len(activeTasks),
+		ActiveTasks: activeTasks,
+	})
 }
 
 func handleBuildRename(w http.ResponseWriter, r *http.Request) {

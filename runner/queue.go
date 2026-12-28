@@ -31,6 +31,13 @@ type queuedBuild struct {
 	createdAt time.Time
 }
 
+// ActiveTask 是当前正在执行的任务。
+type ActiveTask struct {
+	ID        string `json:"id"`
+	JobName   string `json:"job_name"`
+	StartedAt int64  `json:"started_at"`
+}
+
 type jobBuildQueue struct {
 	items  []*queuedBuild
 	wake   chan struct{}
@@ -46,9 +53,11 @@ var buildQueueManager = struct {
 	snapshotReady  bool
 	restorePending bool
 	active         int
+	activeTasks    map[string]ActiveTask
 }{
-	queues: make(map[string]*jobBuildQueue),
-	byID:   make(map[string]string),
+	queues:      make(map[string]*jobBuildQueue),
+	byID:        make(map[string]string),
+	activeTasks: make(map[string]ActiveTask),
 }
 
 // MaintenanceStatus 是升级排空状态。
@@ -345,6 +354,15 @@ func processJobBuildQueue(jobName string, queue *jobBuildQueue) {
 			delete(buildQueueManager.byID, next.ID)
 			buildQueueManager.active++
 
+			if buildQueueManager.activeTasks == nil {
+				buildQueueManager.activeTasks = make(map[string]ActiveTask)
+			}
+			buildQueueManager.activeTasks[next.ID] = ActiveTask{
+				ID:        next.ID,
+				JobName:   next.JobName,
+				StartedAt: time.Now().Unix(),
+			}
+
 			buildQueueManager.Unlock()
 
 			executeQueuedBuild(next)
@@ -390,11 +408,31 @@ func executeQueuedBuildWith(
 		}
 
 		buildQueueManager.Lock()
+		delete(buildQueueManager.activeTasks, next.ID)
 		buildQueueManager.active--
 		buildQueueManager.Unlock()
 	}()
 
 	execute(next.job, next.params)
+}
+
+// GetActiveTasks 返回当前运行任务的快照。
+// 只复制运行任务索引，不读取构建历史或磁盘。
+func GetActiveTasks() []ActiveTask {
+	buildQueueManager.Lock()
+	result := make([]ActiveTask, 0, len(buildQueueManager.activeTasks))
+	for _, task := range buildQueueManager.activeTasks {
+		result = append(result, task)
+	}
+	buildQueueManager.Unlock()
+
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].StartedAt == result[j].StartedAt {
+			return result[i].ID < result[j].ID
+		}
+		return result[i].StartedAt < result[j].StartedAt
+	})
+	return result
 }
 
 // GetQueue 返回指定任务当前等待中的队列。
