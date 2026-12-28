@@ -2,9 +2,9 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"gokins/models"
 	"os"
-	"fmt"
 	"path/filepath"
 	"sync"
 	"time"
@@ -14,18 +14,21 @@ const jobsFile = "jobs.json"
 const historyFile = "history.json"
 
 var (
-	jobs         []models.Job
-	history      map[string][]models.BuildRecord
-	mutex        sync.RWMutex
-	historyTimer *time.Timer // 用于防抖保存
-	saveMutex    sync.Mutex  // 专门保护 timer
+	jobs    []models.Job
+	history map[string][]models.BuildRecord
+	mutex   sync.RWMutex
+
+	historyTimer *time.Timer
+	saveMutex    sync.Mutex
+
+	// 保证异步保存和同步 Flush 不会同时写 history.json。
+	historyWriteMu sync.Mutex
 )
 
 func Init() {
 	history = make(map[string][]models.BuildRecord)
 	LoadAll()
 }
-
 
 // ImportJobs 安全导入，跳过已存在的任务，返回 新增数 和 跳过数
 func ImportJobs(imported []models.Job) (added int, skipped int) {
@@ -67,8 +70,26 @@ func LoadAll() {
 	}
 }
 
-// SaveHistory 采用 Debounce (防抖) 异步写入
-// 高频触发时只更新内存，等待 1 秒内无操作后再统一落盘，消除 IO 瓶颈
+// saveHistoryToDisk 将当前历史记录同步写入 history.json。
+// 调用时由 historyWriteMu 保证只有一个写入者。
+func saveHistoryToDisk() error {
+	mutex.RLock()
+	data, err := json.MarshalIndent(history, "", "  ")
+	mutex.RUnlock()
+
+	if err != nil {
+		return fmt.Errorf("序列化构建历史失败: %w", err)
+	}
+
+	if err := os.WriteFile(historyFile, data, 0644); err != nil {
+		return fmt.Errorf("写入构建历史失败: %w", err)
+	}
+
+	return nil
+}
+
+// SaveHistory 采用 Debounce（防抖）异步写入。
+// 日常高频调用只更新定时器，不阻塞构建任务。
 func SaveHistory() {
 	saveMutex.Lock()
 	defer saveMutex.Unlock()
@@ -76,12 +97,37 @@ func SaveHistory() {
 	if historyTimer != nil {
 		historyTimer.Stop()
 	}
-	historyTimer = time.AfterFunc(1*time.Second, func() {
-		mutex.RLock()
-		data, _ := json.MarshalIndent(history, "", "  ")
-		mutex.RUnlock()
-		os.WriteFile(historyFile, data, 0644)
+
+	historyTimer = time.AfterFunc(time.Second, func() {
+		historyWriteMu.Lock()
+		defer historyWriteMu.Unlock()
+
+		if err := saveHistoryToDisk(); err != nil {
+			fmt.Printf("[Store] 异步保存构建历史失败: %v\n", err)
+		}
 	})
+}
+
+// FlushHistory 停止尚未触发的防抖保存，并同步写入最新历史。
+// 用于程序退出、升级维护等必须确保历史落盘的场景。
+func FlushHistory() error {
+	saveMutex.Lock()
+
+	if historyTimer != nil {
+		historyTimer.Stop()
+		historyTimer = nil
+	}
+
+	saveMutex.Unlock()
+
+	historyWriteMu.Lock()
+	defer historyWriteMu.Unlock()
+
+	if err := saveHistoryToDisk(); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 func SaveJobs() {
@@ -220,7 +266,7 @@ func AddHistory(record models.BuildRecord) {
 	if max <= 0 {
 		max = 1000 // 安全兜底，防止无限增长
 	}
-	
+
 	// 1. 截断内存中的历史记录
 	if len(history[record.JobName]) > max {
 		history[record.JobName] = history[record.JobName][:max]
@@ -269,18 +315,17 @@ func GetRecord(jobName string, buildID int) *models.BuildRecord {
 }
 
 func UpdateBuildName(jobName string, buildID int, name string) bool {
-    mutex.Lock()
-    defer mutex.Unlock()
-    for i, r := range history[jobName] {
-        if r.BuildID == buildID {
-            history[jobName][i].DisplayName = name
-            SaveHistory()
-            return true
-        }
-    }
-    return false
+	mutex.Lock()
+	defer mutex.Unlock()
+	for i, r := range history[jobName] {
+		if r.BuildID == buildID {
+			history[jobName][i].DisplayName = name
+			SaveHistory()
+			return true
+		}
+	}
+	return false
 }
-
 
 // EnforceAllHistoryLimits 供保存设置时全局调用
 func EnforceAllHistoryLimits() {
@@ -313,7 +358,7 @@ func EnforceAllHistoryLimits() {
 
 // ★ 新增：核心扫盘清理逻辑
 // 扫描物理日志目录，找出所有不在 validRecords 里的孤儿日志文件并删除
-func cleanPhysicalLogs(jobName string, validRecords[]models.BuildRecord) {
+func cleanPhysicalLogs(jobName string, validRecords []models.BuildRecord) {
 	// 1. 把所有合法的日志文件名提取出来作为白名单
 	validFiles := make(map[string]bool)
 	for _, r := range validRecords {
@@ -334,7 +379,7 @@ func cleanPhysicalLogs(jobName string, validRecords[]models.BuildRecord) {
 		if entry.IsDir() {
 			continue
 		}
-		
+
 		// 如果真实存在的文件不在白名单里，格杀勿论！
 		if !validFiles[entry.Name()] {
 			deadFile := filepath.Join(logDir, entry.Name())

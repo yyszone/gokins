@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // handleWebhook 接收 Git 平台 Push 事件，自动触发对应 Job 构建
@@ -57,10 +58,6 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if runner.IsMaintenance() {
-		http.Error(w, "Gokins 正在维护升级，暂不接受 Webhook 任务", http.StatusServiceUnavailable)
-		return
-	}
 	// 解析 payload，提取 Git 变量
 	params := extractGitParams(body)
 
@@ -71,7 +68,14 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	go runner.Execute(*job, params)
+	if _, err := runner.Enqueue(*job, params, time.Time{}); err != nil {
+		if runner.IsMaintenance() {
+			http.Error(w, "Gokins 正在维护升级，暂不接受 Webhook 任务", http.StatusServiceUnavailable)
+			return
+		}
+		http.Error(w, "Webhook 任务入队失败: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

@@ -55,6 +55,7 @@ func RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/maintenance/begin", handleMaintenanceBegin)
 	mux.HandleFunc("/api/maintenance/status", handleMaintenanceStatus)
 	mux.HandleFunc("/api/maintenance/cancel", handleMaintenanceCancel)
+	mux.HandleFunc("/healthz", handleHealthz)
 }
 
 func handleBuildRename(w http.ResponseWriter, r *http.Request) {

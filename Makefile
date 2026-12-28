@@ -1,4 +1,3 @@
-
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 
@@ -25,6 +24,9 @@ UPLOAD_KIND := zip
 .PHONY: all build build-all build-all-platforms
 .PHONY: build-linux-amd64 build-arm64 build-armv7
 .PHONY: build-windows-amd64 build-windows-arm64
+.PHONY: build-updater build-updater-linux-amd64
+.PHONY: build-updater-linux-arm64 build-updater-linux-armv7
+.PHONY: build-updater-all
 .PHONY: package-linux-amd64 package-linux-arm64 package-linux-armv7
 .PHONY: package-windows-amd64 package-windows-arm64 package-all
 .PHONY: run clean build-uploader upload
@@ -39,38 +41,59 @@ UPLOAD_KIND := zip
 
 build:
 	@mkdir -p "$(DIST_DIR)"
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins" .
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins" .
 
 # --------------------------------------------------
-# Linux 编译
+# Linux 主程序编译
 # --------------------------------------------------
 
 build-linux-amd64:
 	@mkdir -p "$(DIST_DIR)"
-	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-linux-amd64" .
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-linux-amd64" .
 
 build-arm64:
 	@mkdir -p "$(DIST_DIR)"
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-arm64" .
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-arm64" .
 
 build-armv7:
 	@mkdir -p "$(DIST_DIR)"
-	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-armv7" .
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 $(GO) build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-armv7" .
 
 # --------------------------------------------------
-# Windows 编译
+# Windows 主程序编译
 # --------------------------------------------------
 
 build-windows-amd64:
 	@mkdir -p "$(DIST_DIR)"
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-windows-amd64.exe" .
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 $(GO) build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-windows-amd64.exe" .
 
 build-windows-arm64:
 	@mkdir -p "$(DIST_DIR)"
-	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-windows-arm64.exe" .
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 $(GO) build -trimpath -ldflags "$(FLAGS)" -o "$(DIST_DIR)/gokins-windows-arm64.exe" .
 
 # --------------------------------------------------
-# 全平台编译
+# Linux 自动升级器编译
+# 独立程序，不影响 Gokins 主程序
+# --------------------------------------------------
+
+build-updater: build-updater-linux-amd64
+
+build-updater-linux-amd64:
+	@mkdir -p "$(DIST_DIR)"
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -o "$(DIST_DIR)/gokins-updater-linux-amd64" ./cmd/updater
+
+build-updater-linux-arm64:
+	@mkdir -p "$(DIST_DIR)"
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 $(GO) build -trimpath -o "$(DIST_DIR)/gokins-updater-linux-arm64" ./cmd/updater
+
+build-updater-linux-armv7:
+	@mkdir -p "$(DIST_DIR)"
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 $(GO) build -trimpath -o "$(DIST_DIR)/gokins-updater-linux-armv7" ./cmd/updater
+
+build-updater-all: build-updater-linux-amd64 build-updater-linux-arm64 build-updater-linux-armv7
+
+# --------------------------------------------------
+# 全平台主程序编译
 # --------------------------------------------------
 
 build-all: build-linux-amd64 build-arm64 build-armv7
@@ -79,25 +102,26 @@ build-all-platforms: build-linux-amd64 build-arm64 build-armv7 build-windows-amd
 
 # --------------------------------------------------
 # ZIP 打包
+# 打包前自动编译对应架构 updater
 # Linux 内部文件名：gokins
 # Windows 内部文件名：gokins.exe
 # --------------------------------------------------
 
-package-linux-amd64: build-linux-amd64
+package-linux-amd64: build-updater-linux-amd64 build-linux-amd64
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cp "$(DIST_DIR)/gokins-linux-amd64" "$$tmp/gokins"; \
 	rm -f "$(DIST_DIR)/gokins-linux-amd64.zip"; \
 	zip -q -j "$(abspath $(DIST_DIR)/gokins-linux-amd64.zip)" "$$tmp/gokins"; \
 	zip -T "$(DIST_DIR)/gokins-linux-amd64.zip"
 
-package-linux-arm64: build-arm64
+package-linux-arm64: build-updater-linux-arm64 build-arm64
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cp "$(DIST_DIR)/gokins-arm64" "$$tmp/gokins"; \
 	rm -f "$(DIST_DIR)/gokins-linux-arm64.zip"; \
 	zip -q -j "$(abspath $(DIST_DIR)/gokins-linux-arm64.zip)" "$$tmp/gokins"; \
 	zip -T "$(DIST_DIR)/gokins-linux-arm64.zip"
 
-package-linux-armv7: build-armv7
+package-linux-armv7: build-updater-linux-armv7 build-armv7
 	@tmp=$$(mktemp -d); trap 'rm -rf "$$tmp"' EXIT; \
 	cp "$(DIST_DIR)/gokins-armv7" "$$tmp/gokins"; \
 	rm -f "$(DIST_DIR)/gokins-linux-arm.zip"; \
@@ -141,7 +165,7 @@ clean:
 build-uploader:
 	@test -d "$(GOUIA_DIR)" || { echo "错误：找不到 Gouia 目录 $(GOUIA_DIR)"; exit 1; }
 	@mkdir -p "$(dir $(UPLOADER))"
-	cd "$(GOUIA_DIR)" && go build -trimpath -o "$(UPLOADER)" ./tools/component-upload
+	cd "$(GOUIA_DIR)" && $(GO) build -trimpath -o "$(UPLOADER)" ./tools/component-upload
 
 # --------------------------------------------------
 # 通用上传
@@ -163,6 +187,7 @@ upload: build-uploader
 
 # --------------------------------------------------
 # 分平台上传
+# 上传前自动编译 updater、主程序并打包 ZIP
 # --------------------------------------------------
 
 upload-linux-amd64: package-linux-amd64
@@ -190,3 +215,5 @@ upload-all: upload-linux-amd64 upload-linux-arm64 upload-linux-arm upload-window
 	@echo " GoKins 五个平台 ZIP 上传完成"
 	@echo " 版本：$(VERSION)"
 	@echo "======================================"
+	@echo "Linux updater 已生成在 dist/ 目录（不会随主程序 ZIP 上传）"
+

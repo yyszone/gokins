@@ -1,4 +1,3 @@
-
 package updater
 
 import (
@@ -60,6 +59,32 @@ type Result struct {
 	Version  string
 	Platform string
 	Binary   string
+}
+
+// PreparedPackage 表示已经下载、校验并解压完成的更新包。
+// 字段保持私有，避免外部随意修改准备文件路径。
+type PreparedPackage struct {
+	targetPath string
+	platform   string
+	manifest   Manifest
+	stagePath  string
+	tempDir    string
+}
+
+// Cleanup 清理准备阶段生成的临时文件。
+// 安装失败时可以先保留 PreparedPackage，尝试重新安装；
+// 确定不再使用时再调用 Cleanup。
+func (p *PreparedPackage) Cleanup() error {
+	if p == nil || p.tempDir == "" {
+		return nil
+	}
+
+	err := os.RemoveAll(p.tempDir)
+	if err == nil {
+		p.tempDir = ""
+		p.stagePath = ""
+	}
+	return err
 }
 
 // CurrentPlatform 获取 GoKins 发布平台名称。
@@ -404,16 +429,13 @@ func extractBinary(
 	return os.Chmod(targetPath, 0755)
 }
 
-// ApplyPackage 下载、校验并原子替换目标程序。
-//
-// 注意：此函数不会停止或重启 GoKins 服务。
-// Linux 下运行中的进程继续使用旧 inode，替换后的文件供下次启动使用。
-func ApplyPackage(ctx context.Context, cfg Config) (*Result, error) {
+// resolveConfig 解析并校验更新配置。
+func resolveConfig(cfg Config) (string, string, error) {
 	if cfg.BaseURL == "" {
-		return nil, fmt.Errorf("BaseURL 不能为空")
+		return "", "", fmt.Errorf("BaseURL 不能为空")
 	}
 	if cfg.TargetPath == "" {
-		return nil, fmt.Errorf("TargetPath 不能为空")
+		return "", "", fmt.Errorf("TargetPath 不能为空")
 	}
 
 	platform := cfg.Platform
@@ -421,17 +443,46 @@ func ApplyPackage(ctx context.Context, cfg Config) (*Result, error) {
 		var err error
 		platform, err = CurrentPlatform()
 		if err != nil {
-			return nil, err
+			return "", "", err
 		}
 	}
 
 	if _, err := expectedBinary(platform); err != nil {
-		return nil, err
+		return "", "", err
 	}
 
-	client := newHTTPClient(cfg.HTTPClient)
-
 	target, err := filepath.Abs(cfg.TargetPath)
+	if err != nil {
+		return "", "", err
+	}
+
+	return target, platform, nil
+}
+
+// validateTarget 检查目标路径，避免替换符号链接或特殊文件。
+func validateTarget(target string) error {
+	info, err := os.Lstat(target)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("目标不是普通文件: %s", target)
+	}
+
+	return nil
+}
+
+// PreparePackage 下载、校验并解压更新包。
+// 此函数不会修改正式程序，也不会停止或重启服务。
+func PreparePackage(
+	ctx context.Context,
+	cfg Config,
+) (*PreparedPackage, error) {
+	target, platform, err := resolveConfig(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -441,34 +492,23 @@ func ApplyPackage(ctx context.Context, cfg Config) (*Result, error) {
 		return nil, err
 	}
 
-	// 不允许通过符号链接替换其他目标。
-	if info, err := os.Lstat(target); err == nil {
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("目标不是普通文件: %s", target)
-		}
-	} else if !os.IsNotExist(err) {
+	if err := validateTarget(target); err != nil {
 		return nil, err
 	}
 
-	// 同一目标同时只允许一个更新任务。
-	lockPath := target + ".update.lock"
-	lock, err := os.OpenFile(
-		lockPath,
-		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
-		0600,
+	client := newHTTPClient(cfg.HTTPClient)
+
+	manifestURL := getURL(
+		cfg.BaseURL,
+		platform,
+		"manifest.json",
 	)
-	if err != nil {
-		if os.IsExist(err) {
-			return nil, fmt.Errorf("已有更新任务正在执行")
-		}
-		return nil, err
-	}
-	_ = lock.Close()
-	defer os.Remove(lockPath)
 
-	manifestURL := getURL(cfg.BaseURL, platform, "manifest.json")
-
-	manifest, err := downloadManifest(ctx, client, manifestURL)
+	manifest, err := downloadManifest(
+		ctx,
+		client,
+		manifestURL,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -477,20 +517,27 @@ func ApplyPackage(ctx context.Context, cfg Config) (*Result, error) {
 		return nil, err
 	}
 
-	// 下载和临时文件都放在目标目录，保证最终 rename 在同一文件系统。
-	archivePath := filepath.Join(
-		dir,
-		".gokins-download-"+manifest.File,
+	// 使用独立临时目录，避免并发准备任务互相覆盖文件。
+	tempDir, err := os.MkdirTemp(dir, ".gokins-prepare-*")
+	if err != nil {
+		return nil, fmt.Errorf("创建准备目录失败: %w", err)
+	}
+
+	cleanupOnError := true
+	defer func() {
+		if cleanupOnError {
+			_ = os.RemoveAll(tempDir)
+		}
+	}()
+
+	archivePath := filepath.Join(tempDir, manifest.File)
+	stagePath := filepath.Join(tempDir, manifest.Binary)
+
+	archiveURL := getURL(
+		cfg.BaseURL,
+		platform,
+		manifest.File,
 	)
-	stagePath := target + ".update"
-
-	_ = os.Remove(archivePath)
-	_ = os.Remove(stagePath)
-
-	defer os.Remove(archivePath)
-	defer os.Remove(stagePath)
-
-	archiveURL := getURL(cfg.BaseURL, platform, manifest.File)
 
 	archiveHash, archiveSize, err := downloadFile(
 		ctx,
@@ -511,7 +558,10 @@ func ApplyPackage(ctx context.Context, cfg Config) (*Result, error) {
 		)
 	}
 
-	if !strings.EqualFold(archiveHash, manifest.ArchiveSHA256) {
+	if !strings.EqualFold(
+		archiveHash,
+		manifest.ArchiveSHA256,
+	) {
 		return nil, fmt.Errorf("ZIP SHA256 校验失败")
 	}
 
@@ -523,8 +573,115 @@ func ApplyPackage(ctx context.Context, cfg Config) (*Result, error) {
 		return nil, err
 	}
 
-	// 最后一步才替换正式文件。
-	if err := os.Rename(stagePath, target); err != nil {
+	// 下载包已经验证完成，不再需要 ZIP 文件。
+	if err := os.Remove(archivePath); err != nil {
+		return nil, fmt.Errorf("清理下载文件失败: %w", err)
+	}
+
+	prepared := &PreparedPackage{
+		targetPath: target,
+		platform:   platform,
+		manifest:   *manifest,
+		stagePath:  stagePath,
+		tempDir:    tempDir,
+	}
+
+	cleanupOnError = false
+	return prepared, nil
+}
+
+// InstallPreparedPackage 安装已经准备好的更新包。
+// 只有调用此函数才会修改正式程序。
+func InstallPreparedPackage(
+	prepared *PreparedPackage,
+	cfg Config,
+) (*Result, error) {
+	if prepared == nil {
+		return nil, fmt.Errorf("PreparedPackage 不能为空")
+	}
+
+	if prepared.tempDir == "" || prepared.stagePath == "" {
+		return nil, fmt.Errorf("PreparedPackage 已失效或已经清理")
+	}
+
+	target, platform, err := resolveConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	if target != prepared.targetPath {
+		return nil, fmt.Errorf(
+			"更新目标不匹配: prepared=%s config=%s",
+			prepared.targetPath,
+			target,
+		)
+	}
+
+	if platform != prepared.platform {
+		return nil, fmt.Errorf(
+			"更新平台不匹配: prepared=%s config=%s",
+			prepared.platform,
+			platform,
+		)
+	}
+
+	// 检查准备文件，防止文件被替换或篡改。
+	info, err := os.Lstat(prepared.stagePath)
+	if err != nil {
+		return nil, fmt.Errorf("准备文件不存在: %w", err)
+	}
+
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("准备文件不是普通文件")
+	}
+
+	actualHash, actualSize, err := sha256File(prepared.stagePath)
+	if err != nil {
+		return nil, err
+	}
+
+	if actualSize != prepared.manifest.BinarySize {
+		return nil, fmt.Errorf(
+			"准备文件大小不匹配: %d != %d",
+			actualSize,
+			prepared.manifest.BinarySize,
+		)
+	}
+
+	if !strings.EqualFold(
+		actualHash,
+		prepared.manifest.BinarySHA256,
+	) {
+		return nil, fmt.Errorf("准备文件 SHA256 校验失败")
+	}
+
+	dir := filepath.Dir(target)
+
+	// 同一个正式程序同时只允许一个安装操作。
+	lockPath := target + ".update.lock"
+
+	lock, err := os.OpenFile(
+		lockPath,
+		os.O_CREATE|os.O_EXCL|os.O_WRONLY,
+		0600,
+	)
+	if err != nil {
+		if os.IsExist(err) {
+			return nil, fmt.Errorf("已有更新任务正在执行")
+		}
+		return nil, err
+	}
+
+	_ = lock.Close()
+	defer os.Remove(lockPath)
+
+	// 获取锁后重新检查目标文件。
+	if err := validateTarget(target); err != nil {
+		return nil, err
+	}
+
+	// 准备目录位于目标目录内，保证同一文件系统 rename。
+	if err := os.Rename(prepared.stagePath, target); err != nil {
 		return nil, fmt.Errorf("原子替换失败: %w", err)
 	}
 
@@ -534,11 +691,41 @@ func ApplyPackage(ctx context.Context, cfg Config) (*Result, error) {
 		_ = dirFile.Close()
 	}
 
-	return &Result{
+	result := &Result{
 		Updated:  true,
-		Version:  manifest.Version,
-		Platform: platform,
-		Binary:   manifest.Binary,
-	}, nil
+		Version:  prepared.manifest.Version,
+		Platform: prepared.platform,
+		Binary:   prepared.manifest.Binary,
+	}
+
+	// 安装成功后清理临时目录。
+	if err := prepared.Cleanup(); err != nil {
+		return result, fmt.Errorf(
+			"程序已安装，但临时目录清理失败: %w",
+			err,
+		)
+	}
+
+	return result, nil
 }
 
+// ApplyPackage 保留旧接口：下载、校验并原子替换目标程序。
+//
+// 注意：此函数不会停止或重启 GoKins 服务。
+// Linux 下运行中的进程继续使用旧 inode，替换后的文件供下次启动使用。
+//
+// 新的自动升级流程应优先使用 PreparePackage 和 InstallPreparedPackage，
+// 将下载阶段放在维护模式之前。
+func ApplyPackage(
+	ctx context.Context,
+	cfg Config,
+) (*Result, error) {
+	prepared, err := PreparePackage(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	defer prepared.Cleanup()
+
+	return InstallPreparedPackage(prepared, cfg)
+}

@@ -34,6 +34,7 @@ func BasicAuth(next http.Handler) http.Handler {
 		// 1. 放行白名单：Webhook、登录页、静态资源
 		if strings.HasPrefix(r.URL.Path, "/api/webhook") ||
 			r.URL.Path == "/login" ||
+			r.URL.Path == "/healthz" ||
 			strings.HasPrefix(r.URL.Path, "/assets/") {
 			next.ServeHTTP(w, r)
 			return
