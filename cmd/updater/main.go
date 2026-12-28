@@ -1,8 +1,6 @@
-
 package main
 
 import (
-
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,9 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
-	"runtime"
+
 	"gokins/updater"
 )
 
@@ -33,7 +32,7 @@ func command(name string, args ...string) error {
 	return nil
 }
 
-func request(method, url, token string) (*http.Response, error) {
+func request(method, url string) (*http.Response, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
 
@@ -41,20 +40,19 @@ func request(method, url, token string) (*http.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("X-Gokins-Update-Token", token)
 	return http.DefaultClient.Do(req)
 }
 
-func maintenanceBegin(api, token string) error {
-	resp, err := request("POST", api+"/api/maintenance/begin", token)
+func maintenanceBegin(api string) error {
+	resp, err := request("POST", api+"/api/maintenance/begin")
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 
 	var result struct {
-		Success       bool `json:"success"`
-		SnapshotSaved bool `json:"snapshot_saved"`
+		Success       bool   `json:"success"`
+		SnapshotSaved bool   `json:"snapshot_saved"`
 		Error         string `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -99,10 +97,9 @@ func copyFile(src, dst string) error {
 func main() {
 	baseURL := strings.TrimRight(os.Getenv("GOKINS_BASE_URL"), "/")
 	api := strings.TrimRight(os.Getenv("GOKINS_API_URL"), "/")
-	token := os.Getenv("GOKINS_UPDATE_TOKEN")
 
-	if baseURL == "" || api == "" || token == "" {
-		fmt.Fprintln(os.Stderr, "必须设置 GOKINS_BASE_URL、GOKINS_API_URL、GOKINS_UPDATE_TOKEN")
+	if baseURL == "" || api == "" {
+		fmt.Fprintln(os.Stderr, "必须设置 GOKINS_BASE_URL、GOKINS_API_URL")
 		os.Exit(1)
 	}
 
@@ -117,6 +114,7 @@ func main() {
 	default:
 		fatal(fmt.Errorf("不支持的平台：%s/%s", runtime.GOOS, runtime.GOARCH))
 	}
+
 	cfg := updater.Config{
 		BaseURL:    baseURL,
 		TargetPath: binaryPath,
@@ -133,8 +131,8 @@ func main() {
 	}
 	defer prepared.Cleanup()
 
-	// 只有维护 API 明确确认快照保存成功，才允许停服务。
-	if err := maintenanceBegin(api, token); err != nil {
+	// 维护 API 仅允许本机调用，不再使用 Token。
+	if err := maintenanceBegin(api); err != nil {
 		fatal(err)
 	}
 
@@ -142,20 +140,20 @@ func main() {
 	queueBackup := filepath.Join(appDir, "queue.json.updater-backup")
 
 	if err := copyFile(binaryPath, backup); err != nil {
-		cancelMaintenance(api, token)
+		cancelMaintenance(api)
 		fatal(err)
 	}
 
 	// 保留一份快照副本，升级失败回滚时可恢复。
 	if _, err := os.Stat(filepath.Join(appDir, "queue.json")); err == nil {
 		if err := copyFile(filepath.Join(appDir, "queue.json"), queueBackup); err != nil {
-			cancelMaintenance(api, token)
+			cancelMaintenance(api)
 			fatal(err)
 		}
 	}
 
 	if err := command("systemctl", "stop", service); err != nil {
-		cancelMaintenance(api, token)
+		cancelMaintenance(api)
 		fatal(err)
 	}
 
@@ -181,8 +179,8 @@ func main() {
 	fmt.Printf("Gokins 更新成功：版本 %s，平台 %s\n", result.Version, result.Platform)
 }
 
-func cancelMaintenance(api, token string) {
-	resp, err := request("POST", api+"/api/maintenance/cancel", token)
+func cancelMaintenance(api string) {
+	resp, err := request("POST", api+"/api/maintenance/cancel")
 	if err == nil {
 		resp.Body.Close()
 	}
@@ -203,5 +201,3 @@ func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "升级失败：", err)
 	os.Exit(1)
 }
-
-

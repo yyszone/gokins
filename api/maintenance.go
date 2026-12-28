@@ -2,10 +2,10 @@ package api
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
+	"net"
 	"net/http"
-	"os"
+
 	"sync"
 	"time"
 
@@ -13,24 +13,19 @@ import (
 	"gokins/scheduler"
 )
 
-const updateTokenHeader = "X-Gokins-Update-Token"
-
 var maintenanceOpMu sync.Mutex
 
-func validUpdateToken(r *http.Request) bool {
-	expected := os.Getenv("GOKINS_UPDATE_TOKEN")
-	provided := r.Header.Get(updateTokenHeader)
-
-	if expected == "" || provided == "" {
+// validMaintenanceClient 仅允许本机调用维护接口。
+// 不信任 X-Forwarded-For，避免通过伪造请求头绕过限制。
+func validMaintenanceClient(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
 		return false
 	}
 
-	return subtle.ConstantTimeCompare(
-		[]byte(expected),
-		[]byte(provided),
-	) == 1
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
-
 func maintenanceJSON(w http.ResponseWriter, status int, value interface{}) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
@@ -42,8 +37,8 @@ func handleMaintenanceBegin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !validUpdateToken(r) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	if !validMaintenanceClient(r) {
+		http.Error(w, "Forbidden: localhost only", http.StatusForbidden)
 		return
 	}
 
@@ -99,8 +94,8 @@ func handleMaintenanceStatus(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !validUpdateToken(r) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	if !validMaintenanceClient(r) {
+		http.Error(w, "Forbidden: localhost only", http.StatusForbidden)
 		return
 	}
 
@@ -112,8 +107,8 @@ func handleMaintenanceCancel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if !validUpdateToken(r) {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+	if !validMaintenanceClient(r) {
+		http.Error(w, "Forbidden: localhost only", http.StatusForbidden)
 		return
 	}
 

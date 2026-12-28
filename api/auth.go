@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// 从本地 session.key 文件读取 Token，不存在则生成并写入，保证服务重启后 Token 不变
+// 从本地 session.key 文件读取 Token，不存在则生成并写入，保证服务重启后Token不变
 var sessionToken = getOrGenSessionToken()
 
 func getOrGenSessionToken() string {
@@ -40,9 +40,9 @@ func BasicAuth(next http.Handler) http.Handler {
 			return
 		}
 		// 维护 API 使用独立 Token，不需要暴露 Basic Auth 密码给更新器。
-		// 具体维护操作仍会在 maintenance.go 中再次校验 Token。
+		// 维护 API 仅允许本机调用，具体维护操作仍会在 maintenance.go 中检查来源地址。
 		if strings.HasPrefix(r.URL.Path, "/api/maintenance/") &&
-			validUpdateToken(r) {
+			validMaintenanceClient(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
