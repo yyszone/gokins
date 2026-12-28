@@ -38,3 +38,5 @@ testdata/
 *.swp
 *.swo
 .env.storage
+
+dist/
