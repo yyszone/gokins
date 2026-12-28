@@ -554,67 +554,6 @@ WantedBy=multi-user.target
     make build-all
 ```
 
-
-## 维护模式（在线升级）
-
-维护模式用于升级前排空构建任务。
-
-开启维护后：
-
-- 拒绝新的构建提交。
-- 暂停定时任务。
-- 已排队任务保留，不会丢失。
-- 正在运行的构建继续执行。
-- 所有运行中的构建结束后，ready 变为 true。
-
-### 配置维护令牌
-
-服务端设置环境变量：
-
-```bash
-GOKINS_UPDATE_TOKEN=替换为足够长的随机令牌
-```
-
-请求时通过 `X-Gokins-Update-Token` Header 认证。
-
-### 开启维护
-
-```bash
-curl -sS -X POST http://127.0.0.1:8080/api/maintenance/begin \
-  -H "X-Gokins-Update-Token: $GOKINS_UPDATE_TOKEN"
-```
-
-### 查询维护状态
-
-```bash
-curl -sS http://127.0.0.1:8080/api/maintenance/status \
-  -H "X-Gokins-Update-Token: $GOKINS_UPDATE_TOKEN"
-```
-
-返回字段：
-
-| 字段 | 说明 |
-|---|---|
-| maintenance | 是否处于维护模式 |
-| active | 正在执行的构建数量 |
-| queued | 等待执行的构建数量 |
-| ready | 是否已经排空运行中的构建 |
-
-当 `maintenance=true` 且 `ready=true` 时，可以继续替换程序。
-
-注意：`ready=true` 只表示运行中的构建已经结束，不代表程序已经替换或服务已经重启。
-
-### 取消维护
-
-```bash
-curl -sS -X POST http://127.0.0.1:8080/api/maintenance/cancel \
-  -H "X-Gokins-Update-Token: $GOKINS_UPDATE_TOKEN"
-```
-
-取消后恢复定时任务和新构建提交。
-
-维护令牌不要提交到 Git，也不要直接写进 README。
-
 ## Backblaze B2 发布
 
 GoKins 与 Gouia 共用 B2 S3 兼容配置和组件上传器，不单独维护上传程序。
